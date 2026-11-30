@@ -1,0 +1,138 @@
+# Diffract benchmarks
+
+All numbers come from one PC on one day (2026-11-30). Don't compare them with numbers from other machines.
+
+## Method
+
+- Real players: bots connect over TCP and move with normal physics, so the server checks them like real clients.
+  A Paper plugin records the server's own tick time.
+- Every configuration in a test ran interleaved with the others (A, B, C, A, B, C), with the same JVM flags.
+- Warmup after all players joined, then 1,200 measured ticks (low2, low4: 600 warmup ticks; crowd, spread: 1,200).
+- Host: Ryzen 9 9950X3D (16 cores, 32 threads), 32 GB, CachyOS, OpenJDK 25.
+- Jars: Paper 26.3-263, Leaf 26.3 (build 39, and the same Leaf source Diffract is built on for the weak-CPU
+  tests), Folia 26.3-30, Canvas 26.3-1048, Diffract 0.1.0 (build dev19).
+
+### Weak CPU (low2, low4)
+
+- The server gets 2 or 4 cores of the CCD without V-cache. A memory-heavy load (`dd` plus a busy loop) runs on
+  their SMT siblings, so each core is about 4.7 times slower than a V-cache core in Minecraft.
+- Memory limit for the whole server process: 2 GB (low2) or 4 GB (low4). Heap 1,200 MB or 2,500 MB.
+- JVM flags for every server: ParallelGC, compact object headers, `-Xms128M`.
+- low2: 10 players (5 walking around a town with farms and redstone, 2 AFK at farms, 2 exploring new chunks,
+  1 at an outlying base). low4: 20 players in the same mix.
+- The bots run on the other CCD.
+
+### Many cores (high16)
+
+- The server gets the V-cache CCD (8 cores, 16 threads), 6 GB heap, Aikar's G1 flags. Bots on the other CCD.
+- crowd: 100 players, 40 in one town (trading hall, iron and mob farms, animal pens, hopper storage, redstone),
+  15 AFK at farms, 20 at outlying bases, 25 exploring.
+- spread: 200 players in 20 groups of 10, each group at its own base, 2,048 blocks apart. Far enough that Folia
+  and Canvas give every group its own region.
+- Folia and Canvas run with 12 tick threads.
+- The desktop was in use during the high16 tests (other programs used about 1.5 to 3.5 cores of the same CCD).
+  This hit every server in the test the same way, but the numbers are higher than on an idle machine. On a quiet
+  machine right after, the spread test gave Diffract 13.7 ms (2 runs).
+
+### Leaf configurations
+
+- **Leaf**: Leaf as shipped.
+- **Leaf, same options**: Leaf with the options Diffract's low edition turns on, nothing else.
+- **Leaf, all options**: every Leaf performance option on, including the ones Diffract leaves off because they
+  changed redstone, hoppers or spawning in our tests (sleeping block entities, spawn throttling and others).
+
+## Results
+
+Mean tick time in ms (lower is better), the range over the runs, and the process CPU use. "heap" is the live heap
+after full GCs, averaged over the measured part.
+
+### low2: 2 weak cores, 10 players (3 runs each)
+
+| | mean tick | p99 | CPU cores | heap MB | RSS MB |
+|---|---|---|---|---|---|
+| Paper | 22.2 (21.7-22.6) | 39.0 | 0.58 | 581 | 1,214 |
+| Leaf | 18.1 (18.0-18.3) | 34.0 | 0.52 | 554 | 1,268 |
+| Leaf, same options | 15.6 (15.3-15.8) | 30.5 | 0.49 | 542 | 1,273 |
+| Leaf, all options | 14.3 (13.9-14.5) | 29.0 | 0.46 | 545 | 1,282 |
+| **Diffract low** | **15.7 (15.6-15.9)** | **31.1** | **0.48** | **482** | **1,176** |
+
+### low4: 4 weak cores, 20 players (2 runs each)
+
+| | mean tick | p99 | CPU cores | heap MB | RSS MB |
+|---|---|---|---|---|---|
+| Paper | 38.4 (37.6-39.2) | 51.8 | 0.98 | 696 | 1,758 |
+| Leaf | 32.2 (30.1-34.3) | 43.8 | 0.94 | 705 | 1,885 |
+| Leaf, same options | 25.6 (24.7-26.5) | 35.8 | 0.85 | 678 | 1,940 |
+| Leaf, all options | 22.1 (21.3-23.0) | 29.9 | 0.76 | 686 | 1,946 |
+| **Diffract low** | **24.7 (24.2-25.2)** | **34.8** | **0.80** | **615** | **1,809** |
+
+### low2 on a slow hard disk (2 runs each, older build dev15)
+
+The server's disk limited to 120 IOPS and 110 MB/s, otherwise like low2.
+
+| | mean tick | p99 | heap MB |
+|---|---|---|---|
+| Paper | 23.8 | 46.6 | 720 |
+| Leaf | 19.6 | 37.4 | 702 |
+| **Diffract low** | **16.3** | **34.1** | **626** |
+
+### crowd: 100 players, 16 threads (2 runs each)
+
+| | mean tick | TPS | p99 | CPU cores |
+|---|---|---|---|---|
+| Paper | 73.4 | 13.7 | 88.3 | 1.45 |
+| Leaf | 56.0 | 17.8 | 70.1 | 1.54 |
+| Leaf, all options | 34.8 | 20 | 46.2 | 1.34 |
+| Folia (12 threads) | 61.5 * | | 84.9 * | 1.33 |
+| Canvas (12 threads) | 71.1 * | | 75.6 * | 1.45 |
+| **Diffract high** | **18.5** | **20** | **28.4** | **1.75** |
+
+### spread: 200 players in 20 far-apart groups, 16 threads (2 runs each)
+
+| | mean tick | TPS | p99 | CPU cores |
+|---|---|---|---|---|
+| Paper | 120.6 | 8.3 | 149.0 | 1.52 |
+| Leaf | 84.2 | 11.9 | 106.1 | 1.62 |
+| Leaf, all options | 44.2 | 20 | 58.2 | 1.82 |
+| Folia (12 threads) | 4.2 * | | 8.1 * | 2.08 |
+| Canvas (12 threads) | 4.8 * | | 6.3 * | 2.63 |
+| **Diffract high** | **17.5** | **20** | **22.4** | **1.72** |
+
+\* Folia and Canvas: tick time of one region. Their regions tick on their own, so a 61 ms region in the crowd
+test runs at about 16 TPS while the rest of the world runs at 20. Diffract and the others tick the whole server
+at once, so their number is the whole tick.
+
+## What this means
+
+- Weak machines: Diffract low ticks as fast as Leaf with the same options and uses 9 to 11% less heap. Ticks are
+  30 to 35% shorter than Paper's. Leaf with all options is 9 to 11% faster, but those options change how the game
+  behaves.
+- Crowds: Diffract high is the only server that splits one busy area over several cores. Folia and Canvas keep a
+  crowd in one region on one thread.
+- Far-apart players: Folia and Canvas give each group its own region, which gives each region a short tick.
+  Diffract ticks all groups in parallel but waits for the slowest one, and it uses less CPU (1.72 cores vs 2.08
+  and 2.63).
+
+## Behaviour tests
+
+- Redstone: hoppers, pistons, observers, water and redstone at six sites, 2,822 ticks, 217 counters vs Paper. Both
+  editions: only the number of loose items differs, which also differs between two Paper runs.
+- Mob farm on a superflat world, 4,800 ticks: Diffract high 236, low 240 mobs from the farm, Paper 222-244.
+- Natural world, 10 players, 3,600 ticks, 3 runs per edition: every counter with 100 or more events (spawns and
+  despawns per mob type, crop growth, chunk loads, hopper moves) within 15% of Paper's range over six runs.
+- Memory: live heap after full GCs while players explore new chunks for 9 minutes: Diffract high +92 MB, Paper
+  +108 MB.
+- Soak: 30 minutes with 100 players (high) and 10 players on 2 weak cores (low), no errors. Live heap of the high
+  edition after the first minutes: 2,053 MB, after 30 minutes 2,258 MB.
+
+## Plugins
+
+LuckPerms 5.5.71, EssentialsX 2.22.0, WorldEdit 7.4.6, WorldGuard 7.0.21, CoreProtect 24.1, ViaVersion 5.12.4,
+Chunky 1.5.66, PlaceholderAPI 2.12.3, Multiverse-Core 5.8.2, GriefPrevention 16.18.8, DecentHolograms 2.10.2 and
+TAB 6.2.1 on Paper, Diffract low and Diffract high, with 10 players online. Each server ran the same console
+commands (permissions, regions, CoreProtect, a Chunky task, a new Multiverse world, holograms). All plugins
+loaded on all three, and Diffract logged no error or exception that Paper didn't log too.
+
+## Reproduce
+
+The benchmark kit is in [benchkit/](../benchkit). See [DEVELOPMENT.md](DEVELOPMENT.md) for the commands.

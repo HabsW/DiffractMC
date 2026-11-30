@@ -1,0 +1,180 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 04:51:48 +0100
+Subject: [PATCH] Exact parallel entity-tracker decisions
+
+F6. Without PlayerTrackEntityEvent/PlayerUntrackEntityEvent listeners, workers
+compute every (entity, player) visibility decision of updatePlayer (pure) and
+compare it with current membership; the serial tracker loop then calls the
+vanilla updatePlayer only for pairs whose decision changed (unchanged pairs are
+no-ops) and runs sendChanges in vanilla order. Pairs whose Bukkit wrappers are
+not created yet stay serial.
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 0a0dad530483297ef6313cad73b41e317aff5b3d..eec49f5e816128b684a441067a291c50957dda93 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1106,9 +1106,88 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         this.iteratingTrackerEntities = false;
+     }
+ 
++    // Diffluence start - F6 exact parallel tracker decisions
++    private static final boolean DIFFLUENCE_PARALLEL_TRACKER = diffluence.DiffluenceConfig.flag("parallelTracker", true) && diffluence.Workers.available();
++    private int[] diffluenceTrackerOffsets = new int[0];
++    private byte[] diffluenceTrackerFlags = new byte[0];
++
++    /** Returns true when the tick was done here (decisions on workers, mutations serially in vanilla order). */
++    private boolean diffluenceParallelTrackerTick() {
++        if (!DIFFLUENCE_PARALLEL_TRACKER
++            || io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0
++            || io.papermc.paper.event.player.PlayerUntrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0) {
++            return false; // plugin code during pairing could change later decisions: stay fully serial
++        }
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = this.trackerEntities;
++        final Entity[] raw = trackerEntities.getRawDataUnchecked();
++        final int len = trackerEntities.size();
++        if (len < 512) {
++            return false;
++        }
++        if (this.diffluenceTrackerOffsets.length < len + 1) {
++            this.diffluenceTrackerOffsets = new int[Math.max(len + 1, this.diffluenceTrackerOffsets.length * 2)];
++        }
++        final int[] offsets = this.diffluenceTrackerOffsets;
++        int total = 0;
++        for (int i = 0; i < len; ++i) {
++            offsets[i] = total;
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk = ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)raw[i]).moonrise$getChunkData().nearbyPlayers;
++            final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk == null ? null : chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
++            total += players == null ? 0 : players.size();
++        }
++        offsets[len] = total;
++        if (this.diffluenceTrackerFlags.length < total) {
++            this.diffluenceTrackerFlags = new byte[Math.max(total, this.diffluenceTrackerFlags.length * 2)];
++        }
++        final byte[] flags = this.diffluenceTrackerFlags;
++        try {
++            diffluence.Workers.parallelFor(len, 256, (from, to) -> {
++                for (int i = from; i < to; ++i) {
++                    final Entity entity = raw[i];
++                    final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
++                    final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk = ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers;
++                    final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk == null ? null : chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
++                    if (players == null) {
++                        continue;
++                    }
++                    final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++                    final int base = offsets[i];
++                    for (int j = 0, n = players.size(); j < n; ++j) {
++                        final ServerPlayer player = playersRaw[j];
++                        byte flag = 0;
++                        if (tracker == null) {
++                            flag = 0; // vanilla skips untracked entities entirely
++                        } else if (player != entity) {
++                            final int visible = tracker.diffluenceVisible(player);
++                            flag = (byte) (visible < 0 || (visible == 1) != tracker.seenBy.contains(player.connection) ? 1 : 0);
++                        }
++                        flags[base + j] = flag;
++                    }
++                }
++            });
++        } catch (final Throwable t) {
++            return false; // nothing was mutated: run the vanilla loop
++        }
++        for (int i = 0; i < len; ++i) {
++            final Entity entity = raw[i];
++            final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
++            if (tracker == null) {
++                continue;
++            }
++            tracker.diffluenceTick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers, flags, offsets[i], offsets[i + 1] - offsets[i]);
++            if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
++                || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
++                tracker.serverEntity.sendChanges();
++            }
++        }
++        return true;
++    }
++    // Diffluence end - F6
++
+     private void newTrackerTick() {
+         this.iteratingTrackerEntities = true;
+         try {
++            if (this.diffluenceParallelTrackerTick()) return; // Diffluence - F6
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = this.trackerEntities;
+             final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
+             for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+@@ -1540,6 +1619,74 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             return ChunkMap.this.level.getServer().getScaledTrackingDistance(range);
+         }
+ 
++        // Diffluence start - F6: exactly updatePlayer's visibleToPlayer decision, without side effects.
++        // 1 = visible, 0 = not visible, -1 = run vanilla serially (Bukkit wrappers not created yet: creating them is a side effect)
++        final int diffluenceVisible(final ServerPlayer player) {
++            double deltaToPlayerX = player.getX() - this.entity.getX();
++            double deltaToPlayerZ = player.getZ() - this.entity.getZ();
++            int playerViewDistance = ChunkMap.this.getPlayerViewDistance(player);
++            double visibleRange = Math.min(this.getEffectiveRange(), playerViewDistance * 16);
++            double distanceSquared = deltaToPlayerX * deltaToPlayerX + deltaToPlayerZ * deltaToPlayerZ;
++            double rangeSquared = visibleRange * visibleRange;
++            boolean visibleToPlayer = distanceSquared <= rangeSquared;
++            if (visibleToPlayer && level.paperConfig().entities.trackingRangeY.enabled) {
++                double rangeY = level.paperConfig().entities.trackingRangeY.get(this.entity, -1);
++                if (rangeY != -1) {
++                    double deltaToPlayerY = player.getY() - this.entity.getY();
++                    visibleToPlayer = deltaToPlayerY * deltaToPlayerY <= rangeY * rangeY;
++                }
++            }
++            visibleToPlayer = visibleToPlayer
++                && this.entity.broadcastToPlayer(player)
++                && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x(), this.entity.chunkPosition().z());
++            if (visibleToPlayer) {
++                if (player.getBukkitEntityRaw() == null || this.entity.getBukkitEntityRaw() == null) {
++                    return -1;
++                }
++                if (!player.getBukkitEntity().canSee(this.entity.getBukkitEntity())) {
++                    visibleToPlayer = false;
++                }
++            }
++            return visibleToPlayer ? 1 : 0;
++        }
++
++        /** moonrise$tick with updatePlayer only for pairs whose decision differs from current membership (others are no-ops). */
++        final void diffluenceTick(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk, final byte[] flags, final int offset, final int expected) {
++            if (chunk == null) {
++                this.moonrise$clearPlayers();
++                return;
++            }
++            final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
++            if (players == null) {
++                this.moonrise$clearPlayers();
++                return;
++            }
++            final long lastChunkUpdate = this.lastChunkUpdate;
++            final long currChunkUpdate = chunk.getUpdateCount();
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk lastTrackedChunk = this.lastTrackedChunk;
++            this.lastChunkUpdate = currChunkUpdate;
++            this.lastTrackedChunk = chunk;
++            final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++            final boolean sameList = players.size() == expected; // defensive: the decision phase saw this exact list
++            for (int i = 0, len = players.size(); i < len; ++i) {
++                final ServerPlayer player = playersRaw[i];
++                if (!sameList || flags[offset + i] != 0) {
++                    this.updatePlayer(player);
++                } else if (diffluence.DiffluenceConfig.VERIFY) {
++                    diffluence.TrackerVerify.check(player == this.entity || (this.diffluenceVisible(player) == 1) == this.seenBy.contains(player.connection));
++                }
++            }
++            if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
++                for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
++                    final ServerPlayer player = conn.getPlayer();
++                    if (!players.contains(player)) {
++                        this.removePlayer(player);
++                    }
++                }
++            }
++        }
++        // Diffluence end - F6
++
+         private int getEffectiveRange() {
+             // Paper start - optimise entity tracker
+             final Entity entity = this.entity;

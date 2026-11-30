@@ -1,0 +1,26 @@
+# <seconds to wait first> <console command>
+15 version
+2 plugins
+2 lp creategroup builders
+2 lp group builders permission set diffluence.test true
+2 lp group builders permission info
+2 lp user t000 parent add builders
+2 rg flag __global__ -w world pvp deny
+2 rg info __global__ -w world
+2 co status
+2 chunky world world
+1 chunky center 4000 4000
+1 chunky radius 64
+1 chunky start
+20 chunky progress
+2 mv create cftest normal
+25 mv list
+2 papi version
+2 papi ecloud list installed
+2 dh create cftest Diffluence compat test
+2 dh list
+2 essentials version
+2 time set 1000
+2 weather clear
+2 tps
+2 save-all

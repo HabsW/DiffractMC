@@ -1,0 +1,186 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:36:59 +0100
+Subject: [PATCH] Resolve locator bar waypoints once per tick
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index e2cca83328e171125680e952745f81c5b536e6b2..c7b4fd2aee02cee42f8f57cd59d15e9854b74631 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -2043,6 +2043,14 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+         profiler.popPush("connection");
+         this.tickConnection();
++        // Diffract start - resolve waypoints of everything that moved this tick
++        if (net.minecraft.server.waypoints.ServerWaypointManager.DIFFRACT_DEFER) {
++            for (ServerLevel level : this.getAllLevels()) level.getWaypointManager().diffractFlushMoves();
++        }
++        if (net.minecraft.server.waypoints.ServerWaypointManager.DIFFRACT_CHECK) {
++            for (ServerLevel level : this.getAllLevels()) level.getWaypointManager().diffractCheck();
++        }
++        // Diffract end
+         profiler.popPush("players");
+         this.playerList.tick();
+         profiler.popPush("debugSubscribers");
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index e8d9bdc52441fb6e29ce8cab665afa25bead1362..90f1259e94bd5a2b7546470813ac6abcf10ce5d0 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -931,6 +931,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         if (!player.isRemoved()) {
+             this.chunkMap.move(player);
+             if (player.isReceivingWaypoints()) {
++                if (net.minecraft.server.waypoints.ServerWaypointManager.DIFFRACT_DEFER) this.level.getWaypointManager().diffractMoved(player); else // Diffract
+                 this.level.getWaypointManager().updatePlayer(player);
+             }
+         }
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 9041a4d15cf43b25ebc4d99d21adfef082a8e755..e6c060a74c8618c0f24a285f9504c61103dbe17c 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -211,6 +211,7 @@ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer { // Paper - rewrite chunk system
++    public int diffractWaypointStamp; // Diffract - waypoint flush
+     private static final Logger LOGGER = LogUtils.getLogger();
+     public long lastSave = MinecraftServer.currentTick; // Paper - Incremental chunk and player saving
+     private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_XZ = 32;
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 8d167128f91ef2f5ab3fc194e937d3b2d1b4ab59..fce332446f614f91c06cdc0b9f81d8554f97f342 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -114,7 +114,10 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         }
+     }
+ 
+-    private void cUpdateWaypoint(final WaypointTransmitter waypoint) {
++    private void cUpdateWaypoint(final WaypointTransmitter waypoint) { this.cUpdateWaypoint(waypoint, 0); }
++
++    /** stamp != 0: skip receivers already handled as movers this flush (their own pass covered the pair). */
++    private void cUpdateWaypoint(final WaypointTransmitter waypoint, final int stamp) {
+         this.cVerify();
+         final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
+         int n = 0;
+@@ -137,6 +140,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+             snapP[i] = null;
+             snapC[i] = null;
+             // each iteration only writes its own (receiver, waypoint) pair, so the snapshotted value is the live value
++            if (stamp != 0 && receiver.diffractWaypointStamp == stamp) continue; // Diffract
+             this.updateConnection(receiver, waypoint, connection);
+         }
+         // F4: connected receivers are always a subset of players and never the waypoint itself, so when every other
+@@ -148,6 +152,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+             return;
+         }
+         for (ServerPlayer player : this.players) {
++            if (stamp != 0 && player.diffractWaypointStamp == stamp) continue; // Diffract
+             if (!this.cContains(player, waypoint)) {
+                 this.createConnection(player, waypoint);
+             }
+@@ -188,6 +193,65 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         }
+     }
+     // Diffluence end - F1
++    // Diffract start - resolve moved players' waypoints once per tick instead of on every position change. A player
++    // moves several times per tick and each move re-checked every other player twice (as receiver and as source).
++    // The final connection state is the same; packets go out at most one tick later.
++    public static final boolean DIFFRACT_DEFER = !"false".equals(System.getProperty("diffract.deferWaypoints")) && DiffluenceCfg.FAST;
++    private final java.util.concurrent.ConcurrentLinkedQueue<net.minecraft.world.entity.LivingEntity> diffractMoved = new java.util.concurrent.ConcurrentLinkedQueue<>();
++    private int diffractStamp;
++
++    public void diffractMoved(final net.minecraft.world.entity.LivingEntity entity) {
++        if (!entity.diffractWaypointQueued) {
++            entity.diffractWaypointQueued = true;
++            this.diffractMoved.add(entity);
++        }
++    }
++
++    /** Main thread, after the connection phase: no island phase or stop is active. */
++    public void diffractFlushMoves() {
++        if (this.diffractMoved.isEmpty()) return;
++        final java.util.ArrayList<ServerPlayer> receivers = new java.util.ArrayList<>();
++        final java.util.ArrayList<net.minecraft.world.entity.LivingEntity> sources = new java.util.ArrayList<>();
++        net.minecraft.world.entity.LivingEntity moved;
++        while ((moved = this.diffractMoved.poll()) != null) {
++            moved.diffractWaypointQueued = false;
++            if (moved.isRemoved() || moved.level() != this.level) continue;
++            if (moved instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) sources.add(moved);
++            if (moved instanceof ServerPlayer player && player.isReceivingWaypoints() && player.connection != null) receivers.add(player);
++        }
++        if (!this.locatorBarEnabled) return;
++        final int stamp = ++this.diffractStamp;
++        for (final ServerPlayer player : receivers) player.diffractWaypointStamp = stamp;
++        for (final ServerPlayer player : receivers) this.cUpdatePlayer(player); // pairs where the receiver moved
++        for (final net.minecraft.world.entity.LivingEntity source : sources) {
++            if (this.waypoints.contains((WaypointTransmitter) source)) this.cUpdateWaypoint((WaypointTransmitter) source, stamp); // pairs where only the source moved
++        }
++    }
++    // Diffract end
++    /** Debug (-Ddiffract.waypointCheck=true): count pairs whose connection is stale or missing, every 20th tick. */
++    public static final boolean DIFFRACT_CHECK = Boolean.getBoolean("diffract.waypointCheck");
++    private long diffractCheckTicks, diffractCheckPairs, diffractCheckBroken, diffractCheckMissing;
++
++    public void diffractCheck() {
++        if (++this.diffractCheckTicks % 20 != 0 || !this.locatorBarEnabled) return;
++        for (final ServerPlayer receiver : this.players) {
++            if (!receiver.isReceivingWaypoints() || receiver.connection == null || receiver.isRemoved()) continue;
++            for (final WaypointTransmitter waypoint : this.waypoints) {
++                if (waypoint == receiver) continue;
++                this.diffractCheckPairs++;
++                final WaypointTransmitter.Connection connection = this.cGet(receiver, waypoint);
++                if (connection == null) {
++                    if (waypoint.makeWaypointConnectionWith(receiver).isPresent()) this.diffractCheckMissing++;
++                } else {
++                    if (connection.isBroken()) this.diffractCheckBroken++;
++                }
++            }
++        }
++        if (this.diffractCheckTicks % 400 == 0 && this.diffractCheckPairs > 0) {
++            System.out.println("[Diffract] waypoint check " + this.level.dimension().identifier() + " defer=" + DIFFRACT_DEFER + " pairs=" + this.diffractCheckPairs
++                + " broken=" + this.diffractCheckBroken + " missing=" + this.diffractCheckMissing);
++        }
++    }
+     // Paper end - optimize ServerWaypointManager with locator bar disabled
+ 
+     @Override
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index c95afa2933e1d36ad32eb886dc561ac181450022..636236db5941c145c5794d76c0ef4391e6e98fff 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -5479,6 +5479,14 @@ public abstract class Entity
+ 
+             this.levelCallback.onMove();
+             if ((!org.dreeam.leaf.config.modules.opt.OptimizeWaypoint.enabled || blockUpdated) && !this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()) { // Leaf - optimize waypoint
++                // Diffract start - resolve waypoints once per tick
++                if (net.minecraft.server.waypoints.ServerWaypointManager.DIFFRACT_DEFER && this instanceof LivingEntity living) {
++                    if (!living.diffractWaypointQueued && (living instanceof WaypointTransmitter w && w.isTransmittingWaypoint()
++                        || living instanceof ServerPlayer p && p.isReceivingWaypoints() && p.connection != null)) {
++                        serverLevel.getWaypointManager().diffractMoved(living);
++                    }
++                } else {
++                // Diffract end
+                 if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
+                     serverLevel.getWaypointManager().updateWaypoint(waypoint);
+                 }
+@@ -5486,6 +5494,7 @@ public abstract class Entity
+                 if (this instanceof ServerPlayer player && player.isReceivingWaypoints() && player.connection != null) {
+                     serverLevel.getWaypointManager().updatePlayer(player);
+                 }
++                } // Diffract
+             }
+             // Paper start - Fix MC-44654
+             if (!this.getType().hasUpdateInterval()) {
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 1def078728b4283bf05149e7d0e8ca2229e0527d..f4bec668f44df85a1db38773972979e416d53bca 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -155,6 +155,7 @@ import org.bukkit.event.entity.EntityResurrectEvent;
+ // CraftBukkit end
+ 
+ public abstract class LivingEntity extends Entity implements Attackable, WaypointTransmitter, net.caffeinemc.mods.lithium.common.world.in_world_tracking.MaybeInLevelObject { // Leaf - Lithium - equipment tracking
++    public boolean diffractWaypointQueued; // Diffract - position change waiting for the per-tick waypoint pass
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final String TAG_ACTIVE_EFFECTS = "active_effects";
+     public static final String TAG_ATTRIBUTES = "attributes";

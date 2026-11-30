@@ -1,0 +1,2564 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 01:44:56 +0100
+Subject: [PATCH] Diffract: Difflux island engine on the Leaf base
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 89141ee2d20729585e9b2d49f469e64b4ec19db6..751da78ec941e0be954509870153e978a8ea7184 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -282,6 +282,12 @@ public final class ChunkEntitySlices {
+             this.hardCollidingEntities.addEntity(entity, sectionIndex);
+         }
+ 
++        if (difflux.Islands.PARALLEL) { synchronized (this) { this.diffluxAddToMaps(entity, sectionIndex); } } else this.diffluxAddToMaps(entity, sectionIndex); // Difflux - neighbouring sub-areas may query this chunk
++
++        return true;
++    }
++
++    private void diffluxAddToMaps(final Entity entity, final int sectionIndex) {
+         for (final Iterator<Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection>> iterator =
+              this.entitiesByClass.reference2ObjectEntrySet().fastIterator(); iterator.hasNext();) {
+             final Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection> entry = iterator.next();
+@@ -298,8 +304,6 @@ public final class ChunkEntitySlices {
+             this.entitiesByType.put(entity.getType(), byType = new EntityCollectionBySection(this));
+             byType.addEntity(entity, sectionIndex);
+         }
+-
+-        return true;
+     }
+ 
+     public boolean removeEntity(final Entity entity, final int chunkSection) {
+@@ -316,6 +320,12 @@ public final class ChunkEntitySlices {
+             this.hardCollidingEntities.removeEntity(entity, sectionIndex);
+         }
+ 
++        if (difflux.Islands.PARALLEL) { synchronized (this) { this.diffluxRemoveFromMaps(entity, sectionIndex); } } else this.diffluxRemoveFromMaps(entity, sectionIndex); // Difflux
++
++        return true;
++    }
++
++    private void diffluxRemoveFromMaps(final Entity entity, final int sectionIndex) {
+         for (final Iterator<Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection>> iterator =
+              this.entitiesByClass.reference2ObjectEntrySet().fastIterator(); iterator.hasNext();) {
+             final Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection> entry = iterator.next();
+@@ -327,8 +337,6 @@ public final class ChunkEntitySlices {
+ 
+         final EntityCollectionBySection byType = this.entitiesByType.get(entity.getType());
+         byType.removeEntity(entity, sectionIndex);
+-
+-        return true;
+     }
+ 
+     public void getHardCollidingEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
+@@ -353,7 +361,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> void getEntities(final EntityType<?> type, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
+-        final EntityCollectionBySection byType = this.entitiesByType.get(type);
++        final EntityCollectionBySection byType = this.diffluxByType(type); // Difflux
+ 
+         if (byType != null) {
+             byType.getEntities((Entity)null, box, (List)into, (Predicate) predicate);
+@@ -362,7 +370,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> boolean getEntities(final EntityType<?> type, final AABB box, final List<? super T> into,
+                                                   final Predicate<? super T> predicate, final int maxCount) {
+-        final EntityCollectionBySection byType = this.entitiesByType.get(type);
++        final EntityCollectionBySection byType = this.diffluxByType(type); // Difflux
+ 
+         if (byType != null) {
+             return byType.getEntitiesLimited((Entity)null, box, (List)into, (Predicate)predicate, maxCount);
+@@ -371,6 +379,30 @@ public final class ChunkEntitySlices {
+         return false;
+     }
+ 
++    // Difflux start
++    private EntityCollectionBySection diffluxByType(final EntityType<?> type) {
++        if (difflux.Islands.PARALLEL) {
++            synchronized (this) {
++                return this.entitiesByType.get(type);
++            }
++        }
++        return this.entitiesByType.get(type);
++    }
++
++    private EntityCollectionBySection diffluxByClass(final Class<? extends Entity> clazz) {
++        if (difflux.Islands.PARALLEL) {
++            synchronized (this) {
++                EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++                if (collection == null) {
++                    this.entitiesByClass.put(clazz, collection = this.initClass(clazz));
++                }
++                return collection;
++            }
++        }
++        return this.entitiesByClass.get(clazz);
++    }
++    // Difflux end
++
+     protected EntityCollectionBySection initClass(final Class<? extends Entity> clazz) {
+         final EntityCollectionBySection ret = new EntityCollectionBySection(this);
+ 
+@@ -396,7 +428,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
+-        EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++        EntityCollectionBySection collection = this.diffluxByClass(clazz); // Difflux - get or create under a lock while islands run
+         if (collection != null) {
+             collection.getEntities(except, box, (List)into, (Predicate)predicate);
+         } else {
+@@ -407,7 +439,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> boolean getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                   final Predicate<? super T> predicate, final int maxCount) {
+-        EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++        EntityCollectionBySection collection = this.diffluxByClass(clazz); // Difflux - get or create under a lock while islands run
+         if (collection != null) {
+             return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
+         } else {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index 94b1cbaa181ad2e84882ab377fd72ed0703384d3..e2ea23037aaad922077c9030366e6a09ac7286fa 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -284,14 +284,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                 try {
+                     if (created) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            EntityLookup.this.worldCallback.onCreated(entity);
++                            final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onCreated(entity))) diffluxCb.onCreated(entity); // Difflux - world bookkeeping replays after the island phase
+                         }
+                     }
+ 
+                     if (oldVisibility == newVisibility) {
+                         if (moved && newVisibility.isAccessible()) {
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onSectionChange(entity);
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !(entity instanceof net.minecraft.world.entity.animal.allay.Allay || entity instanceof net.minecraft.world.entity.monster.warden.Warden) || !difflux.Islands.defer(() -> diffluxCb.onSectionChange(entity))) diffluxCb.onSectionChange(entity); // only allays and wardens have dynamic listeners to move // Difflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                         return;
+@@ -305,14 +305,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                                 this.accessibleEntities.add(entity);
+                             }
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTrackingStart(entity);
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTrackingStart(entity))) diffluxCb.onTrackingStart(entity); // Difflux - world bookkeeping replays after the island phase
+                             }
+                         }
+ 
+                         if (!oldVisibility.isTicking() && newVisibility.isTicking()) {
+                             EntityLookup.this.entityStartTicking(entity);
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTickingStart(entity);
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTickingStart(entity))) diffluxCb.onTickingStart(entity); // Difflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                     } else {
+@@ -320,7 +320,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                         if (oldVisibility.isTicking() && !newVisibility.isTicking()) {
+                             EntityLookup.this.entityEndTicking(entity);
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTickingEnd(entity);
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTickingEnd(entity))) diffluxCb.onTickingEnd(entity); // Difflux - world bookkeeping replays after the island phase
+                             }
+                         }
+ 
+@@ -330,20 +330,20 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                                 this.accessibleEntities.remove(entity);
+                             }
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTrackingEnd(entity);
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTrackingEnd(entity))) diffluxCb.onTrackingEnd(entity); // Difflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                     }
+ 
+                     if (moved && newVisibility.isAccessible()) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            EntityLookup.this.worldCallback.onSectionChange(entity);
++                            final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !(entity instanceof net.minecraft.world.entity.animal.allay.Allay || entity instanceof net.minecraft.world.entity.monster.warden.Warden) || !difflux.Islands.defer(() -> diffluxCb.onSectionChange(entity))) diffluxCb.onSectionChange(entity); // only allays and wardens have dynamic listeners to move // Difflux - world bookkeeping replays after the island phase
+                         }
+                     }
+ 
+                     if (destroyed) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            EntityLookup.this.worldCallback.onDestroyed(entity);
++                            final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onDestroyed(entity))) diffluxCb.onDestroyed(entity); // Difflux - world bookkeeping replays after the island phase
+                         }
+                     }
+                 } finally {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
+index cc3edff796cafc23cc604fec09af96b208e0fe29..69ba19846aa1f649017755851c08d2debc081dc2 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
+@@ -73,6 +73,7 @@ public final class ServerEntityLookup extends EntityLookup {
+                                                final int oldSectionX, final int oldSectionY, final int oldSectionZ,
+                                                final int newSectionX, final int newSectionY, final int newSectionZ) {
+         if (entity instanceof ServerPlayer player) {
++            if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> ((ChunkSystemServerLevel)this.serverWorld).moonrise$getNearbyPlayers().tickPlayer(player)); } else // Difflux - riding players move on island threads
+             ((ChunkSystemServerLevel)this.serverWorld).moonrise$getNearbyPlayers().tickPlayer(player);
+         }
+         if (entity instanceof ThrownEnderpearl enderpearl && (oldSectionX != newSectionX || oldSectionZ != newSectionZ)) {
+@@ -132,7 +133,7 @@ public final class ServerEntityLookup extends EntityLookup {
+         return PlatformHooks.get().screenEntity(this.serverWorld, entity, fromDisk, event);
+     }
+ 
+-    private void addEnderPearl(final long coordinate) {
++    private synchronized void addEnderPearl(final long coordinate) { // Difflux - islands throw pearls concurrently
+         if (!this.keepEnderPearlsTicking) {
+             return;
+         }
+@@ -145,7 +146,7 @@ public final class ServerEntityLookup extends EntityLookup {
+             .addTicketAtLevel(ENDER_PEARL_TICKER, coordinate, ChunkHolderManager.ENTITY_TICKING_TICKET_LEVEL, null);
+     }
+ 
+-    private void removeEnderPearl(final long coordinate) {
++    private synchronized void removeEnderPearl(final long coordinate) { // Difflux - islands throw pearls concurrently
+         if (!this.keepEnderPearlsTicking) {
+             return;
+         }
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index bcc9d940586c80602c61dfa421073df55547f594..fb1f7ff48021d1763e1e8ffd89a2b780fd99dd11 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1511,6 +1511,7 @@ public final class ChunkHolderManager {
+     }
+ 
+     public boolean processTicketUpdates() {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(this::processTicketUpdates); // Difflux - full-status changes edit world-wide chunk lists
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");
+         }
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index e273860290e0f096d3e974220a1dae2c6e9e8078..41f46d7661f48f83cbffcc4110579a791c260a86 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -136,6 +136,7 @@ public final class ActivationRange {
+      * @param world
+      */
+     public static void activateEntities(final Level world) {
++        if (difflux.Modes.ACTIVATION_INTERVAL > 1 && MinecraftServer.currentTick % difflux.Modes.ACTIVATION_INTERVAL != 0) return; // Difflux - modes
+         final int miscActivationRange = world.spigotConfig.miscActivationRange;
+         final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
+         final int animalActivationRange = world.spigotConfig.animalActivationRange;
+@@ -143,10 +144,10 @@ public final class ActivationRange {
+         final int waterActivationRange = world.spigotConfig.waterActivationRange;
+         final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
+         final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
+-        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + 1, world.spigotConfig.wakeUpInactiveAnimals);
+-        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + 1, world.spigotConfig.wakeUpInactiveVillagers);
+-        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + 1, world.spigotConfig.wakeUpInactiveMonsters);
+-        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + 1, world.spigotConfig.wakeUpInactiveFlying);
++        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveAnimals);
++        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveVillagers);
++        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveMonsters);
++        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveFlying);
+ 
+         int maxRange = Math.max(monsterActivationRange, animalActivationRange);
+         maxRange = Math.max(maxRange, raiderActivationRange);
+@@ -170,7 +171,7 @@ public final class ActivationRange {
+         it.unimi.dsi.fastutil.ints.IntOpenHashSet reset = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+         // Leaf end - optimize entity activation
+         for (final Player player : world.players()) {
+-            player.activatedTick = currentTick; // Leaf - optimize entity activation
++            player.activatedTick = currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Diffract - modes // Leaf - optimize entity activation
+             if (ignoreSpectatorActivation && player.isSpectator()) { // Leaf - optimize entity activation
+                 continue;
+             }
+@@ -221,6 +222,77 @@ public final class ActivationRange {
+         }
+     }
+ 
++    // Difflux start - per-player activation in parallel (helper threads); the boxes are per task, not static
++    public static void diffluxActivateEntities(final Level world) {
++        if (difflux.Modes.ACTIVATION_INTERVAL > 1 && MinecraftServer.currentTick % difflux.Modes.ACTIVATION_INTERVAL != 0) return; // Difflux - modes
++        final java.util.List<? extends Player> players = world.players();
++        if (!difflux.Islands.ENABLED || players.size() < 4) {
++            activateEntities(world);
++            return;
++        }
++        final int miscActivationRange = world.spigotConfig.miscActivationRange;
++        final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
++        final int animalActivationRange = world.spigotConfig.animalActivationRange;
++        final int monsterActivationRange = world.spigotConfig.monsterActivationRange;
++        final int waterActivationRange = world.spigotConfig.waterActivationRange;
++        final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
++        final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
++        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveAnimals);
++        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveVillagers);
++        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveMonsters);
++        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveFlying);
++        int maxRange = Math.max(monsterActivationRange, animalActivationRange);
++        maxRange = Math.max(maxRange, raiderActivationRange);
++        maxRange = Math.max(maxRange, miscActivationRange);
++        maxRange = Math.max(maxRange, flyingActivationRange);
++        maxRange = Math.max(maxRange, waterActivationRange);
++        maxRange = Math.max(maxRange, villagerActivationRange);
++        maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);
++        final int range = maxRange;
++        final int worldHeight = world.getHeight();
++        final boolean tickMarkers = world.paperConfig().entities.markers.tick;
++        final ActivationType[] types = ActivationType.values();
++        final int[] ranges = new int[types.length];
++        for (final ActivationType t : types) {
++            ranges[t.ordinal()] = switch (t) {
++                case MISC -> miscActivationRange;
++                case RAIDER -> raiderActivationRange;
++                case ANIMAL -> animalActivationRange;
++                case MONSTER -> monsterActivationRange;
++                case WATER -> waterActivationRange;
++                case FLYING_MONSTER -> flyingActivationRange;
++                case VILLAGER -> villagerActivationRange;
++                default -> miscActivationRange;
++            };
++        }
++        difflux.Islands.helperFor(players.size(), 2, (from, to) -> {
++            final AABB[] boxes = new AABB[types.length];
++            for (int i = from; i < to; ++i) {
++                final Player player = players.get(i);
++                player.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
++                if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
++                    continue;
++                }
++                final AABB pb = player.getBoundingBox();
++                for (int t = 0; t < types.length; ++t) {
++                    boxes[t] = pb.inflate(ranges[t], worldHeight, ranges[t]);
++                }
++                final List<Entity> entities = world.getEntities((Entity) null, pb.inflate(range, worldHeight, range), e -> true);
++                for (final Entity entity : entities) {
++                    if (!tickMarkers && entity instanceof Marker) {
++                        continue;
++                    }
++                    if (MinecraftServer.currentTick > entity.activatedTick) {
++                        if (entity.defaultActivationState || boxes[entity.activationType.ordinal()].intersects(entity.getBoundingBox())) {
++                            entity.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
++                        }
++                    }
++                }
++            }
++        });
++    }
++    // Difflux end
++
+     /**
+      * Tries to activate an entity.
+      *
+@@ -229,11 +301,11 @@ public final class ActivationRange {
+     private static void activateEntity(final Entity entity, final AABB[] activationBoxes) { // Leaf - SparklyPaper - parallel world ticking
+         if (MinecraftServer.currentTick > entity.activatedTick) {
+             if (entity.defaultActivationState) { // Pufferfish - diff on change
+-                entity.activatedTick = MinecraftServer.currentTick;
++                entity.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Diffract - modes
+                 return;
+             }
+             if (activationBoxes[entity.activationType.ordinal()].intersects(entity.getBoundingBox())) { // Pufferfish - diff on change // Leaf - SparklyPaper - parallel world ticking
+-                entity.activatedTick = MinecraftServer.currentTick;
++                entity.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Diffract - modes
+             }
+         }
+     }
+diff --git a/io/papermc/paper/redstone/RedstoneWireTurbo.java b/io/papermc/paper/redstone/RedstoneWireTurbo.java
+index 4fa1b9f2205ae0990561483372fb8091425782ca..aec7377d776a07b2394e13967217fe785ccdefc3 100644
+--- a/io/papermc/paper/redstone/RedstoneWireTurbo.java
++++ b/io/papermc/paper/redstone/RedstoneWireTurbo.java
+@@ -827,22 +827,7 @@ public final class RedstoneWireTurbo {
+         j = getMaxCurrentStrength(upd, j);
+         int l = 0;
+ 
+-        // Leaf start - SparklyPaper - parallel world ticking
+-        final int k;
+-        if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) {
+-            // This now correctly calls the (conditionally) thread-safe method in RedStoneWireBlock
+-            k = wire.getBlockSignal(worldIn, upd.self);
+-        } else {
+-            wire.shouldSignal = false;
+-            // Unfortunately, World.isBlockIndirectlyGettingPowered is complicated,
+-            // and I'm not ready to try to replicate even more functionality from
+-            // elsewhere in Minecraft into this accelerator.  So sadly, we must
+-            // suffer the performance hit of this very expensive call.  If there
+-            // is consistency to what this call returns, we may be able to cache it.
+-            k = worldIn.getBestNeighborSignal(upd.self);
+-            wire.shouldSignal = true;
+-        }
+-        // Leaf end - SparklyPaper - parallel world ticking
++        final int k = wire.getBlockSignal(worldIn, upd.self); // Diffract - per-thread signal flag (island and world threads)
+ 
+         // The variable 'k' holds the maximum redstone power value of any adjacent blocks.
+         // If 'k' has the highest level of all neighbors, then the power level of this
+diff --git a/net/minecraft/core/dispenser/DispenseItemBehavior.java b/net/minecraft/core/dispenser/DispenseItemBehavior.java
+index a518b7f52b93fecf034d7695a766b75a5d20d411..f0819fb2885e0b627555607639a440f52e3a9856 100644
+--- a/net/minecraft/core/dispenser/DispenseItemBehavior.java
++++ b/net/minecraft/core/dispenser/DispenseItemBehavior.java
+@@ -282,6 +282,7 @@ public interface DispenseItemBehavior {
+         DispenserBlock.registerBehavior(Items.BONE_MEAL, new OptionalDispenseItemBehavior() {
+             @Override
+             protected ItemStack execute(final BlockSource source, final ItemStack dispensed) {
++                if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.execute(source, dispensed)); // Difflux - tree capture is level-wide
+                 this.setSuccess(true);
+                 Level level = source.level();
+                 BlockPos target = source.pos().relative(source.state().getValue(DispenserBlock.FACING));
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index ef636d4396ad2fb2051a77c1239aca5f60ea9c78..e2cca83328e171125680e952745f81c5b536e6b2 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -532,6 +532,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+     @Override
+     public final void moonrise$executeMidTickTasks() {
++        if (difflux.Islands.PARALLEL) return; // Difflux - chunk-system main-thread tasks run between island phases, never on island threads
+         final long startTime = System.nanoTime();
+         if ((startTime - this.lastMidTickExecute) <= CHUNK_TASK_QUEUE_BACKOFF_MIN_TIME || (startTime - this.lastMidTickExecuteFailure) <= TASK_EXECUTION_FAILURE_BACKOFF) {
+             // it's shown to be bad to constantly hit the queue (chunk loads slow to a crawl), even if no tasks are executed.
+@@ -1885,6 +1886,55 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         }
+     }
+     // Leaf end - SparklyPaper - parallel world ticking - move level ticking logic out for branch convergence
++    // Difflux start - every world's pre-island part, one parallel island phase for all worlds, every world's rest
++    private void diffluxTickLevelsJoint(final BooleanSupplier haveTime, final ProfilerFiller profiler) {
++        final java.util.ArrayList<ServerLevel> joint = new java.util.ArrayList<>(3);
++        boolean skipHopperEvents = true;
++        for (ServerLevel level : this.getAllLevels()) {
++            level.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
++            level.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
++            level.updateLagCompensationTick(); // Paper - lag compensation
++            final boolean skip = level.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // Paper - Perf: Optimize Hoppers
++            net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = skip;
++            try {
++                if (level.diffluxTickBegin(haveTime)) {
++                    joint.add(level);
++                    skipHopperEvents &= skip;
++                } else {
++                    level.explosionDensityCache.clear(); // Paper - Optimize explosions
++                }
++            } catch (Throwable t) {
++                CrashReport report = CrashReport.forThrowable(t, "Exception ticking world");
++                level.fillReportDetails(report);
++                throw new ReportedException(report);
++            }
++        }
++        if (joint.isEmpty()) {
++            return;
++        }
++        net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = skipHopperEvents;
++        final java.util.ArrayList<difflux.Islands.Prepared> prepared = new java.util.ArrayList<>(joint.size());
++        for (ServerLevel level : joint) {
++            prepared.add(level.diffluxPrepared);
++        }
++        try {
++            difflux.Islands.runPrepared(prepared);
++        } catch (Throwable t) {
++            CrashReport report = CrashReport.forThrowable(t, "Exception ticking world islands");
++            throw new ReportedException(report);
++        }
++        for (ServerLevel level : joint) {
++            try {
++                level.diffluxTickEnd(haveTime);
++            } catch (Throwable t) {
++                CrashReport report = CrashReport.forThrowable(t, "Exception ticking world");
++                level.fillReportDetails(report);
++                throw new ReportedException(report);
++            }
++            level.explosionDensityCache.clear(); // Paper - Optimize explosions
++        }
++    }
++    // Difflux end
+ 
+     protected void tickChildren(final BooleanSupplier haveTime) {
+         ProfilerFiller profiler = Profiler.get();
+@@ -1936,6 +1986,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         this.updateEffectiveRespawnData();
+ 
+         this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
++        if (difflux.Islands.JOINT_WORLDS) this.diffluxTickLevelsJoint(haveTime, profiler); // Diffract - island phases of all worlds together
+         // Leaf start - SparklyPaper - parallel world ticking
+         final boolean parallelWorldTicking = org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled; // Leaf - Avoid allocating world tick queue without PWT
+         final java.util.ArrayDeque<java.util.concurrent.Future<ServerLevel>> tasks = parallelWorldTicking ? new java.util.ArrayDeque<>() : null; // Leaf - Avoid allocating world tick queue without PWT
+@@ -1943,7 +1994,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         final Iterable<ServerLevel> levelsToTick = parallelWorldTicking && this.levels.size() > org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.threads ? this.pwt$levelsHeaviestFirst() : this.getAllLevels();
+         // Leaf end - SparklyPaper - parallel world ticking - Submit heaviest worlds first when worlds exceed PWT threads
+         try {
+-        for (ServerLevel level : levelsToTick) { // Leaf - SparklyPaper - parallel world ticking - Submit heaviest worlds first when worlds exceed PWT threads
++        for (ServerLevel level : difflux.Islands.JOINT_WORLDS ? java.util.List.<ServerLevel>of() : levelsToTick) { // Diffract - islands tick all worlds jointly // Leaf - SparklyPaper - parallel world ticking - Submit heaviest worlds first when worlds exceed PWT threads
+             level.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
+             level.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
+             level.hasRidableMoveEvent = org.purpurmc.purpur.event.entity.RidableMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Purpur - Ridables
+diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
+index 6c780b929d39e3a8978913e0eb79aa8958812708..4f70d645d3592ad877ef0dfb17cbc9f98917b2c4 100644
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -169,6 +169,7 @@ public class PlayerAdvancements {
+     }
+ 
+     public boolean award(final AdvancementHolder holder, final String criterion) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.award(holder, criterion)); // Difflux - per-player state touched from several islands
+         boolean result = false;
+         AdvancementProgress progress = this.getOrStartProgress(holder);
+         boolean wasDone = progress.isDone();
+@@ -211,6 +212,7 @@ public class PlayerAdvancements {
+     }
+ 
+     public boolean revoke(final AdvancementHolder advancement, final String criterion) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.revoke(advancement, criterion)); // Difflux
+         boolean result = false;
+         AdvancementProgress progress = this.getOrStartProgress(advancement);
+         boolean wasDone = progress.isDone();
+diff --git a/net/minecraft/server/ServerScoreboard.java b/net/minecraft/server/ServerScoreboard.java
+index 3c1d3c873e857a16ed33dcd77ab937017256776c..cb120f7aaa6d07e837b762b475f09cd33594c154 100644
+--- a/net/minecraft/server/ServerScoreboard.java
++++ b/net/minecraft/server/ServerScoreboard.java
+@@ -33,7 +33,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.server = server;
+     }
+ 
+-    public void load(final ScoreboardSaveData.Packed data) {
++    public synchronized void load(final ScoreboardSaveData.Packed data) {
+         data.objectives().forEach(x$0 -> this.loadObjective(x$0));
+         data.scores().forEach(x$0 -> this.loadPlayerScore(x$0));
+         data.displaySlots().forEach((slot, name) -> {
+@@ -72,7 +72,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onPlayerRemoved(final ScoreHolder player) {
++    public synchronized void onPlayerRemoved(final ScoreHolder player) {
+         super.onPlayerRemoved(player);
+         if (!this.trackedObjectives.isEmpty()) {
+             this.broadcastAll(new ClientboundResetScorePacket(player.getScoreboardName(), null)); // CraftBukkit
+@@ -82,7 +82,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
++    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
+         super.onPlayerScoreRemoved(player, objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.broadcastAll(new ClientboundResetScorePacket(player.getScoreboardName(), objective.getName())); // CraftBukkit
+@@ -92,7 +92,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
++    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
+         Objective old = this.getDisplayObjective(slot);
+         super.setDisplayObjective(slot, objective);
+         if (old != objective && old != null) {
+@@ -115,7 +115,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public boolean addPlayerToTeam(final String player, final PlayerTeam team) {
++    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) {
+         if (super.addPlayerToTeam(player, team)) {
+             this.broadcastAll(ClientboundSetPlayerTeamPacket.createPlayerPacket(team, player, ClientboundSetPlayerTeamPacket.Action.ADD)); // CraftBukkit
+             this.updatePlayerWaypoint(player);
+@@ -127,7 +127,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     // Paper start - Multiple Entries with Scoreboards
+-    public boolean addPlayersToTeam(java.util.Collection<String> players, PlayerTeam team) {
++    public synchronized boolean addPlayersToTeam(java.util.Collection<String> players, PlayerTeam team) {
+         boolean anyAdded = false;
+         for (String playerName : players) {
+             if (super.addPlayerToTeam(playerName, team)) {
+@@ -146,7 +146,7 @@ public class ServerScoreboard extends Scoreboard {
+     // Paper end - Multiple Entries with Scoreboards
+ 
+     @Override
+-    public void removePlayerFromTeam(final String player, final PlayerTeam team) {
++    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) {
+         super.removePlayerFromTeam(player, team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createPlayerPacket(team, player, ClientboundSetPlayerTeamPacket.Action.REMOVE)); // CraftBukkit
+         this.updatePlayerWaypoint(player);
+@@ -154,7 +154,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     // Paper start - Multiple Entries with Scoreboards
+-    public void removePlayersFromTeam(java.util.Collection<String> players, PlayerTeam team) {
++    public synchronized void removePlayersFromTeam(java.util.Collection<String> players, PlayerTeam team) {
+         for (String playerName : players) {
+             super.removePlayerFromTeam(playerName, team);
+         }
+@@ -165,13 +165,13 @@ public class ServerScoreboard extends Scoreboard {
+     // Paper end - Multiple Entries with Scoreboards
+ 
+     @Override
+-    public void onObjectiveAdded(final Objective objective) {
++    public synchronized void onObjectiveAdded(final Objective objective) {
+         super.onObjectiveAdded(objective);
+         this.setDirty();
+     }
+ 
+     @Override
+-    public void onObjectiveChanged(final Objective objective) {
++    public synchronized void onObjectiveChanged(final Objective objective) {
+         super.onObjectiveChanged(objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.broadcastAll(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_CHANGE)); // CraftBukkit
+@@ -181,7 +181,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onObjectiveRemoved(final Objective objective) {
++    public synchronized void onObjectiveRemoved(final Objective objective) {
+         super.onObjectiveRemoved(objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.stopTrackingObjective(objective);
+@@ -191,14 +191,14 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onTeamAdded(final PlayerTeam team) {
++    public synchronized void onTeamAdded(final PlayerTeam team) {
+         super.onTeamAdded(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, true)); // CraftBukkit
+         this.setDirty();
+     }
+ 
+     @Override
+-    public void onTeamChanged(final PlayerTeam team) {
++    public synchronized void onTeamChanged(final PlayerTeam team) {
+         super.onTeamChanged(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, false)); // CraftBukkit
+         this.updateTeamWaypoints(team);
+@@ -206,7 +206,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onTeamRemoved(final PlayerTeam team) {
++    public synchronized void onTeamRemoved(final PlayerTeam team) {
+         super.onTeamRemoved(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createRemovePacket(team)); // CraftBukkit
+         this.updateTeamWaypoints(team);
+@@ -217,14 +217,14 @@ public class ServerScoreboard extends Scoreboard {
+         this.dirty = true;
+     }
+ 
+-    public void storeToSaveDataIfDirty(final ScoreboardSaveData saveData) {
++    public synchronized void storeToSaveDataIfDirty(final ScoreboardSaveData saveData) {
+         if (this.dirty) {
+             this.dirty = false;
+             saveData.setData(this.store());
+         }
+     }
+ 
+-    public List<Packet<?>> getStartTrackingPackets(final Objective objective) {
++    public synchronized List<Packet<?>> getStartTrackingPackets(final Objective objective) {
+         List<Packet<?>> packets = Lists.newArrayList();
+         packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_ADD));
+ 
+@@ -245,7 +245,7 @@ public class ServerScoreboard extends Scoreboard {
+         return packets;
+     }
+ 
+-    public void startTrackingObjective(final Objective objective) {
++    public synchronized void startTrackingObjective(final Objective objective) {
+         List<Packet<?>> packets = this.getStartTrackingPackets(objective);
+ 
+         for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
+@@ -258,7 +258,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.trackedObjectives.add(objective);
+     }
+ 
+-    public List<Packet<?>> getStopTrackingPackets(final Objective objective) {
++    public synchronized List<Packet<?>> getStopTrackingPackets(final Objective objective) {
+         List<Packet<?>> packets = Lists.newArrayList();
+         packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_REMOVE));
+ 
+@@ -271,7 +271,7 @@ public class ServerScoreboard extends Scoreboard {
+         return packets;
+     }
+ 
+-    public void stopTrackingObjective(final Objective objective) {
++    public synchronized void stopTrackingObjective(final Objective objective) {
+         List<Packet<?>> packets = this.getStopTrackingPackets(objective);
+ 
+         for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
+@@ -284,7 +284,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.trackedObjectives.remove(objective);
+     }
+ 
+-    public int getObjectiveDisplaySlotCount(final Objective objective) {
++    public synchronized int getObjectiveDisplaySlotCount(final Objective objective) {
+         int count = 0;
+ 
+         for (DisplaySlot slot : DisplaySlot.values()) {
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index eec49f5e816128b684a441067a291c50957dda93..4f48afaeef4315468ab72c92882c453fd618db16 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -251,6 +251,14 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         }
+ 
+         final ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++        if (difflux.Islands.PARALLEL) { // Difflux - checkerboard chunk ticks spawn concurrently near the same players
++            synchronized (this) {
++                for (int i = 0, len = inRange.size(); i < len; i++) {
++                    ++(backingSet[i].mobCounts[index]);
++                }
++            }
++            return;
++        }
+         for (int i = 0, len = inRange.size(); i < len; i++) {
+             ++(backingSet[i].mobCounts[index]);
+         }
+@@ -268,6 +276,14 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             return;
+         }
+         final ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++        if (difflux.Islands.PARALLEL) { // Difflux
++            synchronized (this) {
++                for (int i = 0, len = inRange.size(); i < len; i++) {
++                    ++(backingSet[i].mobBackoffCounts[idx]);
++                }
++            }
++            return;
++        }
+         for (int i = 0, len = inRange.size(); i < len; i++) {
+             ++(backingSet[i].mobBackoffCounts[idx]);
+         }
+@@ -1112,6 +1128,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+     private byte[] diffluenceTrackerFlags = new byte[0];
+ 
+     /** Returns true when the tick was done here (decisions on workers, mutations serially in vanilla order). */
++    private final java.util.ArrayList<ServerEntity> diffluxToSend = new java.util.ArrayList<>(); // Difflux
++
+     private boolean diffluenceParallelTrackerTick() {
+         if (!DIFFLUENCE_PARALLEL_TRACKER
+             || io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0
+@@ -1168,6 +1186,9 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         } catch (final Throwable t) {
+             return false; // nothing was mutated: run the vanilla loop
+         }
++        // Difflux start - pairing changes stay serial in Paper's order; sendChanges of distinct entities runs in parallel
++        final java.util.ArrayList<ServerEntity> toSend = this.diffluxToSend;
++        toSend.clear();
+         for (int i = 0; i < len; ++i) {
+             final Entity entity = raw[i];
+             final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+@@ -1177,9 +1198,19 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             tracker.diffluenceTick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers, flags, offsets[i], offsets[i + 1] - offsets[i]);
+             if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                 || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
++                if (difflux.Islands.ENABLED) toSend.add(tracker.serverEntity); else
+                 tracker.serverEntity.sendChanges();
+             }
+         }
++        if (!toSend.isEmpty()) {
++            difflux.Islands.helperFor(toSend.size(), 128, (from, to) -> {
++                for (int k = from; k < to; ++k) {
++                    toSend.get(k).sendChanges();
++                }
++            });
++            toSend.clear();
++        }
++        // Difflux end
+         return true;
+     }
+     // Diffluence end - F6
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index cc305c6644af627d25d839e00cd7047cb21bb72d..e8d9bdc52441fb6e29ce8cab665afa25bead1362 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -119,6 +119,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+ 
+     private ChunkAccess syncLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus) {
++        if (difflux.Islands.mustStop()) { // Difflux - a sync load runs chunk-system tasks: do it with every other island stopped
++            return difflux.Islands.stopTheWorld(() -> this.syncLoad(chunkX, chunkZ, toStatus));
++        }
+         final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler();
+         final CompletableFuture<ChunkAccess> completable = new CompletableFuture<>();
+         chunkTaskScheduler.scheduleChunkLoad(
+@@ -707,6 +710,113 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         profiler.pop();
+     }
+ 
++    // Difflux start - island mode: the chunk-source tick split around the island phase
++    public static final class DiffluxChunkPlan {
++        public boolean tickChunks;
++        public NaturalSpawner.SpawnState spawnCookie;
++        public List<MobCategory> spawningCategories = List.of();
++        public LevelChunk[] spawning = new LevelChunk[0];
++        public int spawningCount;
++        public LevelChunk[] ticking = new LevelChunk[0];
++        public int tickingCount;
++        public int tickSpeed;
++        public boolean doMobSpawning;
++    }
++
++    private final DiffluxChunkPlan diffluxPlan = new DiffluxChunkPlan();
++
++    /** {@link #tick} up to the spawning/random-tick loops; those run per island. */
++    public DiffluxChunkPlan diffluxTickPre() {
++        final DiffluxChunkPlan plan = this.diffluxPlan;
++        plan.tickChunks = false;
++        plan.spawningCount = 0;
++        plan.tickingCount = 0;
++        ProfilerFiller profiler = Profiler.get();
++        if (this.level.tickRateManager().runsNormally() || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
++            this.ticketStorage.purgeStaleTickets(this.chunkMap);
++        }
++        this.runDistanceManagerUpdates();
++        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
++        if (this.level.isDebug() || !this.level.tickRateManager().runsNormally() || !this.level.paperConfig().unsupportedSettings.ticking.chunks) {
++            return plan;
++        }
++        plan.tickChunks = true;
++        int chunkCount = this.distanceManager.getNaturalSpawnChunkCount();
++        NaturalSpawner.SpawnState spawnCookie;
++        if ((this.spawnFriendlies || this.spawnEnemies) && this.level.paperConfig().entities.spawning.perPlayerMobSpawns) {
++            for (ServerPlayer player : this.level.players()) {
++                for (int j = 0; j < ServerPlayer.MOBCATEGORY_TOTAL_ENUMS; j++) {
++                    player.mobCounts[j] = 0;
++                    int newBackoff = player.mobBackoffCounts[j] - 1;
++                    if (newBackoff < 0) {
++                        newBackoff = 0;
++                    }
++                    player.mobBackoffCounts[j] = newBackoff;
++                }
++            }
++            spawnCookie = NaturalSpawner.createState(chunkCount, this.level, this::getFullChunk, null, true);
++        } else {
++            spawnCookie = NaturalSpawner.createState(chunkCount, this.level, this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++        }
++        this.lastSpawnState = spawnCookie;
++        plan.spawnCookie = spawnCookie;
++        boolean doMobSpawning = this.level.getGameRules().get(GameRules.SPAWN_MOBS) && !this.level.players().isEmpty();
++        plan.doMobSpawning = doMobSpawning;
++        plan.tickSpeed = this.level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
++        if (doMobSpawning && (this.spawnEnemies || this.spawnFriendlies)) {
++            for (ServerPlayer player : this.level.players()) {
++                int chunkRange = Math.min(level.spigotConfig.mobSpawnRange, player.getBukkitEntity().getViewDistance());
++                chunkRange = Math.min(chunkRange, 8);
++                player.playerNaturallySpawnedEvent = new com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent(player.getBukkitEntity(), (byte) chunkRange);
++                player.playerNaturallySpawnedEvent.callEvent();
++            }
++            boolean spawnPersistent = this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL) != 0L && this.level.getGameTime() % this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL) == 0L;
++            plan.spawningCategories = NaturalSpawner.getFilteredSpawningCategories(spawnCookie, this.spawnFriendlies, this.spawnEnemies, spawnPersistent, this.level);
++        } else {
++            plan.spawningCategories = List.of();
++        }
++        List<LevelChunk> spawningChunks = this.spawningChunks;
++        try {
++            this.chunkMap.collectSpawningChunks(spawningChunks);
++            this.shuffleRandom.setSeed(this.level.getRandom().nextLong());
++            if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) Util.shuffle(spawningChunks, this.level.getRandom());
++            plan.spawning = spawningChunks.toArray(plan.spawning);
++            plan.spawningCount = spawningChunks.size();
++        } finally {
++            spawningChunks.clear();
++        }
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> entityTickingChunks = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getEntityTickingChunks();
++        final int size = entityTickingChunks.size();
++        if (plan.ticking.length < size) {
++            plan.ticking = new LevelChunk[Math.max(size, plan.ticking.length * 2)];
++        }
++        System.arraycopy(entityTickingChunks.getRawDataUnchecked(), 0, plan.ticking, 0, size);
++        plan.tickingCount = size;
++        return plan;
++    }
++
++    public void diffluxTickSpawningChunk(final LevelChunk chunk, final DiffluxChunkPlan plan) {
++        this.tickSpawningChunk(chunk, plan.spawningCategories, plan.spawnCookie);
++    }
++
++    /** {@link #tick} after the island phase: custom spawners, block-change broadcast, tracker, unloads. */
++    public void diffluxTickPost(final BooleanSupplier haveTime, final DiffluxChunkPlan plan) {
++        ProfilerFiller profiler = Profiler.get();
++        if (plan.tickChunks && plan.doMobSpawning) {
++            this.level.tickCustomSpawners(this.spawnEnemies);
++        }
++        if (!this.level.isDebug()) {
++            this.broadcastChangedChunks(profiler);
++        }
++        this.chunkMap.tick();
++        this.chunkMap.tick(haveTime);
++        this.clearCache();
++        java.util.Arrays.fill(plan.spawning, 0, plan.spawningCount, null);
++        java.util.Arrays.fill(plan.ticking, 0, plan.tickingCount, null);
++    }
++    // Difflux end
++
++
+     private void tickSpawningChunk(final LevelChunk chunk) { // Leaf - Pufferfish - async mob spawning
+         chunk.incrementInhabitedTime();
+         if (true) { // Paper - rewrite chunk system
+@@ -767,6 +877,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         int zc = SectionPos.blockToSectionCoord(pos.getZ());
+         ChunkHolder chunk = this.getVisibleChunkIfPresent(ChunkPos.pack(xc, zc));
+         if (chunk != null && chunk.blockChanged(pos)) {
++            if (difflux.Islands.PARALLEL) { synchronized (this.chunkHoldersToBroadcast) { this.chunkHoldersToBroadcast.add(chunk); } } else // Difflux
+             this.chunkHoldersToBroadcast.add(chunk);
+         }
+     }
+@@ -816,6 +927,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+ 
+     public void move(final ServerPlayer player) {
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.move(player)); return; } // Difflux - player chunk tracking is world-wide (riding players)
+         if (!player.isRemoved()) {
+             this.chunkMap.move(player);
+             if (player.isReceivingWaypoints()) {
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index edad1bd673c5913e2339cfa830b6684e21b091e2..60751a6ba937650e6c4b3216838578f8a7975c3e 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -136,6 +136,7 @@ public class ServerEntity {
+                 MapId id = frame.cachedMapId; // Paper - Perf: Cache map ids on item frames
+                 MapItemSavedData data = MapItem.getSavedData(id, this.level); // Leaf - Multithreaded tracker - diff on change
+                 if (data != null) {
++                    synchronized (data) { // Difflux - item frames showing one map send changes in parallel
+                     for (final net.minecraft.server.network.ServerPlayerConnection connection : this.trackedPlayers) { // Paper
+                         final ServerPlayer player = connection.getPlayer(); // Paper
+                         data.tickCarriedBy(player, itemStack, frame);
+@@ -144,6 +145,7 @@ public class ServerEntity {
+                             player.connection.send(packet); // Leaf - Multithreaded tracker - diff on change
+                         }
+                     }
++                    }
+                 }
+             }
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 14525db30c4f72de2945b0fa7c8b43eb4a4d4351..58ba686586c8e756fbfcf3deac69b5733ebc36ed 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -395,6 +395,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public final void moonrise$midTickTasks() {
++        if (difflux.Islands.PARALLEL) return; // Difflux - chunk system tasks run on the tick thread between phases
+         ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
+     }
+ 
+@@ -1012,6 +1013,23 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     // Leaf end - SparklyPaper - parallel world ticking
+ 
+     public void tick(final BooleanSupplier haveTime) {
++        if (this.diffluxTickBegin(haveTime)) { // Difflux - island mode, this world alone
++            difflux.Islands.runPrepared(java.util.List.of(this.diffluxPrepared));
++            this.diffluxTickEnd(haveTime);
++        }
++    }
++
++    // Difflux start
++    public difflux.Islands.Prepared diffluxPrepared;
++    private ServerChunkCache.DiffluxChunkPlan diffluxPlan;
++    private boolean diffluxTickPending, diffluxTickEntities;
++
++    /**
++     * First part of {@link #tick}. In island mode it stops before the island phase and returns true: the caller
++     * runs {@link #diffluxPrepared} (alone or with other worlds) and then calls {@link #diffluxTickEnd}.
++     */
++    public boolean diffluxTickBegin(final BooleanSupplier haveTime) {
++    // Difflux end
+         ProfilerFiller profiler = Profiler.get();
+         this.handlingTick = true;
+         this.environmentAttributes().invalidateTickCache();
+@@ -1065,6 +1083,10 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             this.tickTime();
+         }
+ 
++        if (difflux.Islands.wantIslandMode(this)) { // Difflux start - island mode
++            this.diffluxTickIslandPre(tickRateManager, runs);
++            return true;
++        } // Difflux end
+         profiler.push("tickPending");
+         if (!this.isDebug() && runs) {
+             long tick = this.getGameTime();
+@@ -1156,7 +1178,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             } // Paper - option to disable ticking
+             this.spigotConfig.currentPrimedTnt = 0; // Spigot
+         }
++        this.diffluxTickTail();
++        return false;
++    }
+ 
++    private void diffluxTickTail() {
++        ProfilerFiller profiler = Profiler.get();
+         profiler.push("entityManagement");
+         // Paper - rewrite chunk system
+         profiler.pop();
+@@ -1176,6 +1203,136 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         if (org.dreeam.leaf.config.modules.async.MultithreadedTracker.enabled) { this.leaf$asyncTracker.onEntitiesTickEnd(); } // Leaf - Multithreaded tracker
+     }
+ 
++    // Difflux start - island ticking
++    public int diffluxIslandRecheck;
++    public int diffluxLastIslands = 2;
++    public final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<difflux.Islands.Cell> diffluxCells = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
++    public int diffluxStamp;
++
++    /** {@link #tick} from "tickPending" up to the island phase: raids, chunk-source pre-tick, tick collection. */
++    private void diffluxTickIslandPre(final TickRateManager tickRateManager, final boolean runs) {
++        final boolean tickPending = !this.isDebug() && runs;
++        if (runs) {
++            this.raids.tick(this);
++        }
++        final ServerChunkCache.DiffluxChunkPlan plan = this.getChunkSource().diffluxTickPre();
++        if (tickPending) {
++            final long tick = this.getGameTime();
++            this.blockTicks.diffluxCollect(tick, paperConfig().environment.maxBlockTicks);
++            this.fluidTicks.diffluxCollect(tick, paperConfig().environment.maxFluidTicks);
++        }
++        boolean isActive = !paperConfig().unsupportedSettings.disableWorldTickingWhenEmpty || this.chunkSource.hasActiveTickets();
++        if (isActive) {
++            this.resetEmptyTime();
++        }
++        if (runs) {
++            this.emptyTime++;
++        }
++        final boolean tickEntities = this.emptyTime < 300;
++        if (tickEntities) {
++            if (this.dragonFight != null && runs) {
++                this.dragonFight.tick();
++            }
++            io.papermc.paper.entity.activation.ActivationRange.diffluxActivateEntities(this); // Paper - EAR // Difflux - per player in parallel
++        }
++        this.diffluxPlan = plan;
++        this.diffluxTickPending = tickPending;
++        this.diffluxTickEntities = tickEntities;
++        this.diffluxPrepared = difflux.Islands.prepare(this, tickRateManager, tickPending, plan, runs, tickEntities,
++            tickEntities && this.paperConfig().unsupportedSettings.ticking.blockEntities);
++    }
++
++    /** Rest of {@link #tick} after the island phase. */
++    public void diffluxTickEnd(final BooleanSupplier haveTime) {
++        try {
++            difflux.Islands.finish(this.diffluxPrepared);
++        } finally {
++            this.diffluxPrepared = null;
++            if (this.diffluxTickPending) {
++                this.blockTicks.diffluxCleanup();
++                this.fluidTicks.diffluxCleanup();
++            }
++        }
++        this.handlingTick = false;
++        this.getChunkSource().diffluxTickPost(haveTime, this.diffluxPlan);
++        if (this.diffluxTickEntities) {
++            this.spigotConfig.currentPrimedTnt = 0; // Spigot
++        }
++        this.diffluxTickTail();
++    }
++
++    public net.minecraft.world.ticks.LevelTicks<Block> diffluxBlockTicks() {
++        return this.blockTicks;
++    }
++
++    public net.minecraft.world.ticks.LevelTicks<Fluid> diffluxFluidTicks() {
++        return this.fluidTicks;
++    }
++
++    public void diffluxTickBlock(final BlockPos pos, final Block type) {
++        this.tickBlock(pos, type);
++    }
++
++    public void diffluxTickFluid(final BlockPos pos, final Fluid type) {
++        this.tickFluid(pos, type);
++    }
++
++    public void diffluxDrainBlockEvents(final java.util.function.Consumer<BlockEventData> out) {
++        while (!this.blockEvents.isEmpty()) {
++            out.accept(this.blockEvents.removeFirst());
++        }
++    }
++
++    public void diffluxRequeueBlockEvents(final java.util.Collection<BlockEventData> events) {
++        this.blockEvents.addAll(events);
++    }
++
++    /** One iteration of {@link #runBlockEvents}; false = the event's chunk is not ticking (reschedule). */
++    public boolean diffluxRunBlockEvent(final BlockEventData eventData) {
++        if (this.shouldTickBlocksAt(eventData.pos())) {
++            if (this.doBlockEvent(eventData)) {
++                this.server.getPlayerList().broadcast(null, eventData.pos().getX(), eventData.pos().getY(), eventData.pos().getZ(), 64.0, this.dimension(),
++                    new ClientboundBlockEventPacket(eventData.pos(), eventData.block(), eventData.paramA(), eventData.paramB()));
++            }
++            return true;
++        }
++        return false;
++    }
++
++    private boolean diffluxUpdatingNavigations() {
++        return Thread.currentThread() instanceof difflux.IslandThread t ? t.updatingNavigations : this.isUpdatingNavigations;
++    }
++
++    private void diffluxUpdatingNavigations(final boolean value) {
++        if (Thread.currentThread() instanceof difflux.IslandThread t) t.updatingNavigations = value; else this.isUpdatingNavigations = value;
++    }
++
++    private net.minecraft.world.level.levelgen.BitRandomSource diffluxSimpleRandom() { // Diffract - Leaf may use a faster random
++        return Thread.currentThread() instanceof difflux.IslandThread t ? t.simpleRandom : this.simpleRandom;
++    }
++
++    public void diffluxForEachTickingEntity(final java.util.function.Consumer<Entity> output) {
++        this.entityTickList.forEach(output);
++    }
++
++    /** Body of the entity loop in {@link #tick}, for one listed entity (island code; profiler sections omitted). */
++    public void diffluxTickListedEntity(final Entity entity, final TickRateManager tickRateManager) {
++        if (!entity.isRemoved()) {
++            if (!tickRateManager.isEntityFrozen(entity)) {
++                entity.checkDespawn();
++                Entity vehicle = entity.getVehicle();
++                if (vehicle != null) {
++                    if (!vehicle.isRemoved() && vehicle.hasPassenger(entity)) {
++                        return;
++                    }
++                    entity.stopRiding();
++                }
++                this.guardEntityTick(this::tickNonPassenger, entity);
++            }
++        }
++    }
++    // Difflux end - island ticking
++
+     @Override
+     public boolean shouldTickBlocksAt(final long chunkPos) {
+         // Paper start - rewrite chunk system
+@@ -1211,7 +1368,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
+         final LevelChunkSection[] sections = chunk.getSections();
+         final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
+-        final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.simpleRandom; // Leaf - Faster random generator - upcasting
++        final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.diffluxSimpleRandom(); // Diffract - per island thread // Leaf - Faster random generator - upcasting
+         final boolean doubleTickFluids = !ca.spottedleaf.moonrise.common.PlatformHooks.get().configFixMC224294();
+ 
+         final ChunkPos cpos = chunk.getPos();
+@@ -1266,7 +1423,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     public final org.dreeam.leaf.util.FastBitRadixSort fastBitRadixSort = new org.dreeam.leaf.util.FastBitRadixSort(); // Leaf - fast bit radix sort
+     public final org.dreeam.leaf.world.EntityActivation entityActivation = new org.dreeam.leaf.world.EntityActivation(); // Leaf - optimize entity activation
+     public void tickChunk(final LevelChunk chunk, final int tickSpeed) {
+-        final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.simpleRandom; // Paper - optimise random ticking // Leaf - Faster random generator - upcasting
++        final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.diffluxSimpleRandom(); // Diffract - per island thread // Paper - optimise random ticking // Leaf - Faster random generator - upcasting
+         ChunkPos chunkPos = chunk.getPos();
+         int minX = chunkPos.getMinBlockX();
+         int minZ = chunkPos.getMinBlockZ();
+@@ -2167,7 +2324,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public void sendBlockUpdated(final BlockPos pos, final BlockState old, final BlockState current, final @Block.UpdateFlags int updateFlags) {
+-        if (this.isUpdatingNavigations) {
++        if (this.diffluxUpdatingNavigations()) { // Difflux - per thread
+             String message = "recursive call to sendBlockUpdated";
+             Util.logAndPauseIfInIde("recursive call to sendBlockUpdated", new IllegalStateException("recursive call to sendBlockUpdated"));
+         }
+@@ -2180,8 +2337,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
+             List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
+ 
++            final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - only this island's mobs can path through pos
+             try { // Paper - catch CME see below why
+-            for (Mob navigatingMob : this.navigatingMobs) {
++            for (Mob navigatingMob : diffluxIsland != null ? diffluxIsland.mobs : this.navigatingMobs) {
+                 PathNavigation pathNavigation = navigatingMob.getNavigation();
+                 if (pathNavigation.shouldRecomputePath(pos)) {
+                     navigationsToUpdate.add(pathNavigation);
+@@ -2198,13 +2356,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             // Paper end - catch CME see below why
+ 
+             try {
+-                this.isUpdatingNavigations = true;
++                this.diffluxUpdatingNavigations(true); // Difflux
+ 
+                 for (PathNavigation navigation : navigationsToUpdate) {
++                    if (diffluxIsland != null && diffluxIsland.deferNavigation(navigation)) continue; // Difflux - checkerboard: recompute after the colour
+                     navigation.recomputePath();
+                 }
+             } finally {
+-                this.isUpdatingNavigations = false;
++                this.diffluxUpdatingNavigations(false); // Difflux
+             }
+         }
+         } // Paper - option to disable pathfinding updates
+@@ -2224,26 +2383,26 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     @Override
+     public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final @Nullable Orientation orientation) {
+         if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
++        this.diffluxNeighborUpdater().updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
+     }
+ 
+     @Override
+     public void updateNeighborsAtExceptFromFacing(
+         final BlockPos pos, final Block blockObject, final Direction skipDirection, final @Nullable Orientation orientation
+     ) {
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
++        this.diffluxNeighborUpdater().updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation) {
+-        this.neighborUpdater.neighborChanged(pos, changedBlock, orientation);
++        this.diffluxNeighborUpdater().neighborChanged(pos, changedBlock, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(
+         final BlockState state, final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation, final boolean movedByPiston
+     ) {
+-        this.neighborUpdater.neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
++        this.diffluxNeighborUpdater().neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
+     }
+ 
+     @Override
+@@ -2357,6 +2516,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
++        final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - island block-event queue
++        if (diffluxIsland != null) { diffluxIsland.addBlockEvent(new BlockEventData(pos, block, b0, b1)); return; }
+         this.blockEvents.add(new BlockEventData(pos, block, b0, b1));
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index a9e39e90216a057fc2ea3f2650bb78f81f790a80..9041a4d15cf43b25ebc4d99d21adfef082a8e755 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1599,6 +1599,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+ 
+     @Override
+     public @Nullable ServerPlayer teleport(TeleportTransition transition) { // Paper - make non-final
++        if (difflux.Islands.mustStop()) { final TeleportTransition t = transition; return difflux.Islands.stopTheWorld(() -> this.teleport(t)); } // Difflux
+         if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
+         if (this.isRemoved()) {
+             return null;
+@@ -2444,6 +2445,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         final boolean resetCamera
+         , final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause // CraftBukkit
+     ) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.teleportTo(level, x, y, z, relatives, newYRot, newXRot, resetCamera, cause)); // Difflux
+         if (this.isSleeping()) {
+             this.stopSleepInBed(true, true);
+         }
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 105413f4bc30e4e7d8f1c28e04d788d14ce5afa8..8d167128f91ef2f5ab3fc194e937d3b2d1b4ab59 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -193,6 +193,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     @Override
+     public void trackWaypoint(final WaypointTransmitter waypoint) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot track waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.trackWaypoint(waypoint)); return; } // Difflux - Locator Bar state is world-wide
+         this.waypoints.add(waypoint);
+         this.diffluenceUntrackedSources.remove(waypoint); // Diffluence - F4
+ 
+@@ -204,6 +205,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void updateWaypoint(final WaypointTransmitter waypoint) {
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.updateWaypoint(waypoint)); return; } // Difflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot update waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
+         if (DIFFLUENCE_FAST) { if (this.waypoints.contains(waypoint)) this.cUpdateWaypoint(waypoint); return; } // Diffluence - F1
+@@ -224,6 +226,13 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot untrack waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (difflux.Islands.mustStop()) { // Difflux - Locator Bar state is world-wide; it only changes under a stop, so reading it here is safe
++            if (DIFFLUENCE_FAST && !this.waypoints.contains(waypoint) && this.diffluenceCols.get(waypoint) == null && !this.diffluenceUntrackedSources.contains(waypoint)) {
++                return; // never tracked (every living entity calls this on removal)
++            }
++            difflux.Islands.stopTheWorldRun(() -> this.untrackWaypoint(waypoint));
++            return;
++        }
+         // Diffluence start - F1
+         if (DIFFLUENCE_FAST) {
+             final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
+@@ -245,6 +254,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void addPlayer(final ServerPlayer player) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot add player to waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.addPlayer(player)); return; } // Difflux - Locator Bar state is world-wide
+         this.players.add(player);
+         this.diffluenceOutsiderReceivers.remove(player); // Diffluence - F4
+ 
+@@ -260,6 +270,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void updatePlayer(final ServerPlayer player) {
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.updatePlayer(player)); return; } // Difflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot update player for waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
+         if (DIFFLUENCE_FAST) { this.cUpdatePlayer(player); return; } // Diffluence - F1
+@@ -277,6 +288,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void removePlayer(final ServerPlayer player) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot remove player from waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.removePlayer(player)); return; } // Difflux - Locator Bar state is world-wide
+         // Diffluence start - F1
+         if (DIFFLUENCE_FAST) {
+             final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
+@@ -302,6 +314,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void breakAllConnections() {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot break all waypoint connections off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.breakAllConnections()); return; } // Difflux - Locator Bar state is world-wide
+         // Diffluence start - F1
+         if (DIFFLUENCE_FAST) {
+             for (java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row : this.diffluenceRows.values()) {
+@@ -320,6 +333,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void remakeConnections(final WaypointTransmitter waypoint) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) { ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot remake waypoint connections off-main"); } // Leaf - SparklyPaper - parallel world ticking
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.remakeConnections(waypoint)); return; } // Difflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         for (ServerPlayer player : this.players) {
+             this.createConnection(player, waypoint);
+diff --git a/net/minecraft/stats/ServerStatsCounter.java b/net/minecraft/stats/ServerStatsCounter.java
+index 84a3d9c0073eb389fcb74cffa3c55c9cf79d2fd8..3d6dac46bed792563e88a983a3ffd0aebe5374c7 100644
+--- a/net/minecraft/stats/ServerStatsCounter.java
++++ b/net/minecraft/stats/ServerStatsCounter.java
+@@ -102,7 +102,7 @@ public class ServerStatsCounter extends StatsCounter {
+     }
+ 
+     @Override
+-    public void setValue(final Player player, final Stat<?> stat, final int count) {
++    public synchronized void setValue(final Player player, final Stat<?> stat, final int count) { // Difflux - islands award stats concurrently
+         if (org.spigotmc.SpigotConfig.disableStatSaving) return; // Spigot
+         if (stat.getType() == Stats.CUSTOM && stat.getValue() instanceof final net.minecraft.resources.Identifier key && org.spigotmc.SpigotConfig.forcedStats.get(key) != null) return; // Paper - disable saving forced stats
+         super.setValue(player, stat, count);
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 413fdc98b44824643e764eaa6ed8f245dab55d7c..a75416643958f574ff18353fff0d1e6250773122 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -306,6 +306,8 @@ public abstract class Entity
+     public float maxUpStep; // Purpur - Add option to set armorstand step height
+     public boolean noPhysics;
+     public final RandomSource random; // Paper - Share random for entities to make them more random // Purpur - Add toggle for RNG manipulation
++    public difflux.Islands.Cell diffluxCell; // Difflux - cached island-grid cell
++    private static final RandomSource DIFFLUX_SHARED_RANDOM = new difflux.IslandRandom(SHARED_RANDOM, true); // Difflux - Paper's shared random is not thread-safe (same sequence = duplicate UUIDs)
+     public int tickCount;
+     private int remainingFireTicks;
+     private final EntityFluidInteraction fluidInteraction = new EntityFluidInteraction(); // Leaf - Replace entity tracker by fluid map
+@@ -401,6 +403,7 @@ public abstract class Entity
+     // Paper start - EAR 2
+     public final boolean defaultActivationState;
+     public long activatedTick = Integer.MIN_VALUE;
++    public int diffluxAiInterval = 1; // Difflux - modes: AI tick interval of mobs far from players
+     public boolean isTemporarilyActive;
+     public long activatedImmunityTick = Integer.MIN_VALUE;
+ 
+@@ -607,7 +610,7 @@ public abstract class Entity
+         this.dimensions = type.getDimensions();
+         this.maxAirTicks = level == null || this.getDefaultMaxAirSupply() != Entity.TOTAL_AIR_SUPPLY ? this.getDefaultMaxAirSupply() : this.level.purpurConfig.drowningAirTicks; // Purpur - Drowning Settings
+         // Purpur start - Add toggle for RNG manipulation
+-        this.random = level == null || level.purpurConfig.entitySharedRandom ? SHARED_RANDOM : RandomSource.create();
++        this.random = level == null || level.purpurConfig.entitySharedRandom ? DIFFLUX_SHARED_RANDOM : RandomSource.create(); // Diffract - per island thread
+         this.uuid = Mth.createInsecureUUID(this.random);
+         this.stringUUID = this.uuid.toString();
+         // Purpur end - Add toggle for RNG manipulation
+@@ -3885,7 +3888,14 @@ public abstract class Entity
+                     ProfilerFiller profiler = Profiler.get();
+                     profiler.push("portal");
+                     this.setPortalCooldown();
++                    if (difflux.Islands.mustStop()) { // Diffract - portal search loads chunks in another world
++                        difflux.Islands.stopTheWorldRun(() -> {
++                            if (this.portalProcess == null) return;
++                            this.handleTeleport(level);
++                        });
++                    } else {
+                     handleTeleport(level); // Leaf - SparklyPaper - parallel world ticking
++                    } // Diffract
+ 
+                     profiler.pop();
+                 } else if (this.portalProcess.hasExpired()) {
+@@ -4451,6 +4461,7 @@ public abstract class Entity
+     }
+ 
+     public @Nullable Entity teleport(TeleportTransition transition) { // Paper - remove param final
++        if (difflux.Islands.mustStop()) { final TeleportTransition t = transition; return difflux.Islands.stopTheWorld(() -> this.teleport(t)); } // Difflux - may cross islands or worlds
+         // Paper start - Fix item duplication and teleport issues
+         if ((!this.isAlive() || !this.valid) && (transition.newLevel() != this.level)) {
+             LOGGER.warn("Illegal Entity Teleport {} to {}:{}", this, transition.newLevel(), transition.position(), new Throwable());
+@@ -4856,6 +4867,7 @@ public abstract class Entity
+     }
+ 
+     public void teleportTo(final double x, final double y, final double z) {
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), x, z)) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z)); return; } // Difflux - a far jump may land in another running sub-area
+         if (this.level() instanceof ServerLevel) {
+             this.snapTo(x, y, z, this.getYRot(), this.getXRot());
+             this.teleportPassengers();
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index d6adac584e54d2503be91192114dc5386056f62a..558ff368242f27208907bc20a1e8bddb1f56bcf9 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -4721,6 +4721,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final TagKey<Block> avoidanceTag) {
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag)); // Difflux - may cross checkerboard sub-cells
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+@@ -4739,6 +4740,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final Predicate<BlockState> isInvalidPosition) {
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition)); // Difflux - may cross checkerboard sub-cells
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index 930bdfaf53aaf278063f470594868987634b9fe8..11e59b5f6f96e85a5f35e8b41b201371dfdeb329 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -851,6 +851,23 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         }
+     }
+ 
++    // Difflux start - modes
++    private byte diffluxAiExempt = -1;
++
++    private boolean diffluxAiThrottled() {
++        if (this.diffluxAiExempt < 0) {
++            this.diffluxAiExempt = (byte) (difflux.Modes.DAB_EXEMPT.contains(EntityType.getKey(this.getType()).getPath()) ? 1 : 0);
++        }
++        if (this.diffluxAiExempt == 1) return false;
++        final int phase = this.tickCount + this.getId();
++        if (phase % 20 == 0) {
++            final net.minecraft.world.entity.player.Player nearest = this.level().getNearestPlayer(this, -1.0);
++            this.diffluxAiInterval = nearest == null ? difflux.Modes.DAB_MAX_INTERVAL : difflux.Modes.aiInterval(this.distanceToSqr(nearest));
++        }
++        return this.diffluxAiInterval > 1 && phase % this.diffluxAiInterval != 0;
++    }
++    // Difflux end
++
+     @Override
+     protected final void serverAiStep() {
+         this.noActionTime++;
+@@ -863,6 +880,15 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+             return;
+         }
+         // Paper end - Allow nerfed mobs to jump and float
++        // Difflux start - modes: mobs far from every player run their AI less often (movement keeps going)
++        if (difflux.Modes.DAB && this.diffluxAiThrottled()) {
++            this.navigation.tick();
++            this.moveControl.tick();
++            this.lookControl.tick();
++            this.jumpControl.tick();
++            return;
++        }
++        // Difflux end
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("sensing");
+         this.sensing.tick();
+diff --git a/net/minecraft/world/entity/TamableAnimal.java b/net/minecraft/world/entity/TamableAnimal.java
+index 8881d76b5346baf5f14926696e93e07dc0889a24..f2d70d911ca76177692b4df8525d242b29c46998 100644
+--- a/net/minecraft/world/entity/TamableAnimal.java
++++ b/net/minecraft/world/entity/TamableAnimal.java
+@@ -276,6 +276,7 @@ public abstract class TamableAnimal extends Animal implements OwnableEntity {
+     }
+ 
+     private boolean maybeTeleportTo(final int x, final int y, final int z) {
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), x, z)) return difflux.Islands.stopTheWorld(() -> this.maybeTeleportTo(x, y, z)); // Difflux - pets jump to their owner
+         if (!this.canTeleportTo(new BlockPos(x, y, z))) {
+             return false;
+         }
+diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+index bfb995b4695847d2ea6e0c38069f633137ed458d..14364054cbafe87c5b1cfdc381c01be2e616bddd 100644
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -60,11 +60,14 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+     }
+ 
+     private void updateDistanceTracking(long section) {
+-        if (this.isVillageCenter(section)) {
++        final boolean center = this.isVillageCenter(section);
++        synchronized (this.villageDistanceTracker) { // Difflux - villagers in several islands change POI occupancy
++        if (center) {
+             this.villageDistanceTracker.setSource(section, POI_DATA_SOURCE);
+         } else {
+             this.villageDistanceTracker.removeSource(section);
+         }
++        }
+     }
+ 
+     @Override
+@@ -195,10 +198,12 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+     }
+ 
+     public @Nullable PoiRecord add(final BlockPos pos, final Holder<PoiType> type) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.add(pos, type)); // Difflux - village distance tracking is level-wide
+         return this.getOrCreate(SectionPos.asLong(pos)).add(pos, type);
+     }
+ 
+     public void remove(final BlockPos pos) {
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.remove(pos)); return; } // Difflux
+         this.getOrLoad(SectionPos.asLong(pos)).ifPresent(poiSection -> poiSection.remove(pos));
+     }
+ 
+@@ -427,8 +432,10 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+ 
+     public int sectionsToVillage(final SectionPos sectionPos) {
+         // Paper start - rewrite chunk system
++        synchronized (this.villageDistanceTracker) { // Difflux - propagation mutates the tracker on read
+         this.villageDistanceTracker.propagateUpdates();
+         return convertBetweenLevels(this.villageDistanceTracker.getLevel(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(sectionPos)));
++        }
+         // Paper end - rewrite chunk system
+     }
+ 
+@@ -440,7 +447,7 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+ 
+     @Override
+     public void tick(final BooleanSupplier haveTime) {
+-        this.villageDistanceTracker.propagateUpdates(); // Paper - rewrite chunk system
++        synchronized (this.villageDistanceTracker) { this.villageDistanceTracker.propagateUpdates(); } // Paper - rewrite chunk system // Difflux
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/entity/raid/Raid.java b/net/minecraft/world/entity/raid/Raid.java
+index 185559a9bcc0be2a1c33aa2c9f8c5466d4802423..285c05f4527528d7af9cee572cf1037fdef1c80f 100644
+--- a/net/minecraft/world/entity/raid/Raid.java
++++ b/net/minecraft/world/entity/raid/Raid.java
+@@ -174,41 +174,41 @@ public class Raid {
+         this.persistentDataContainer = persistentDataContainer.orElseGet(() -> new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(PDC_TYPE_REGISTRY)); // Paper - add persistent data container
+     }
+ 
+-    public boolean isOver() {
++    public synchronized boolean isOver() {
+         return this.isVictory() || this.isLoss();
+     }
+ 
+-    public boolean isBetweenWaves() {
++    public synchronized boolean isBetweenWaves() {
+         return this.hasFirstWaveSpawned() && this.getTotalRaidersAlive() == 0 && this.raidCooldownTicks > 0;
+     }
+ 
+-    public boolean hasFirstWaveSpawned() {
++    public synchronized boolean hasFirstWaveSpawned() {
+         return this.groupsSpawned > 0;
+     }
+ 
+-    public boolean isStopped() {
++    public synchronized boolean isStopped() {
+         return this.status == Raid.RaidStatus.STOPPED;
+     }
+ 
+-    public boolean isVictory() {
++    public synchronized boolean isVictory() {
+         return this.status == Raid.RaidStatus.VICTORY;
+     }
+ 
+-    public boolean isLoss() {
++    public synchronized boolean isLoss() {
+         return this.status == Raid.RaidStatus.LOSS;
+     }
+ 
+     // CraftBukkit start
+-    public boolean isInProgress() {
++    public synchronized boolean isInProgress() {
+         return this.status == RaidStatus.ONGOING;
+     }
+     // CraftBukkit end
+ 
+-    public float getTotalHealth() {
++    public synchronized float getTotalHealth() {
+         return this.totalHealth;
+     }
+ 
+-    public Set<Raider> getAllRaiders() {
++    public synchronized Set<Raider> getAllRaiders() {
+         Set<Raider> raiders = Sets.newHashSet();
+ 
+         for (Set<Raider> raiderSet : this.groupRaiderMap.values()) {
+@@ -218,11 +218,11 @@ public class Raid {
+         return raiders;
+     }
+ 
+-    public boolean isStarted() {
++    public synchronized boolean isStarted() {
+         return this.started;
+     }
+ 
+-    public int getGroupsSpawned() {
++    public synchronized int getGroupsSpawned() {
+         return this.groupsSpawned;
+     }
+ 
+@@ -250,19 +250,19 @@ public class Raid {
+         }
+     }
+ 
+-    public int getMaxRaidOmenLevel() {
++    public synchronized int getMaxRaidOmenLevel() {
+         return 5;
+     }
+ 
+-    public int getRaidOmenLevel() {
++    public synchronized int getRaidOmenLevel() {
+         return this.raidOmenLevel;
+     }
+ 
+-    public void setRaidOmenLevel(final int raidOmenLevel) {
++    public synchronized void setRaidOmenLevel(final int raidOmenLevel) {
+         this.raidOmenLevel = raidOmenLevel;
+     }
+ 
+-    public boolean absorbRaidOmen(final ServerPlayer player) {
++    public synchronized boolean absorbRaidOmen(final ServerPlayer player) {
+         MobEffectInstance effect = player.getEffect(MobEffects.RAID_OMEN);
+         if (effect == null) {
+             return false;
+@@ -278,13 +278,13 @@ public class Raid {
+         return true;
+     }
+ 
+-    public void stop() {
++    public synchronized void stop() {
+         this.active = false;
+         this.raidEvent.removeAllPlayers();
+         this.status = Raid.RaidStatus.STOPPED;
+     }
+ 
+-    public void tick(final ServerLevel level) {
++    public synchronized void tick(final ServerLevel level) { // Diffract - raids are shared between islands
+         // Gale start - Lithium - update boss bar within tick
+         if (this.isBarDirty) {
+             this.updateBossbarInternal();
+@@ -606,7 +606,7 @@ public class Raid {
+         org.bukkit.craftbukkit.event.CraftEventFactory.callRaidSpawnWaveEvent(level, this, java.util.Objects.requireNonNull(this.getLeader(groupNumber)), this.groupRaiderMap.get(groupNumber)); // CraftBukkit
+     }
+ 
+-    public void joinRaid(final ServerLevel level, final int groupNumber, final Raider raider, final @Nullable BlockPos pos, final boolean exists) {
++    public synchronized void joinRaid(final ServerLevel level, final int groupNumber, final Raider raider, final @Nullable BlockPos pos, final boolean exists) {
+         boolean added = this.addWaveMob(level, groupNumber, raider);
+         if (added) {
+             raider.setCurrentRaid(this);
+@@ -623,16 +623,16 @@ public class Raid {
+         }
+     }
+ 
+-    public void updateBossbar() {
++    public synchronized void updateBossbar() { // Diffract
+         // Gale start - Lithium - update boss bar within tick
+         this.isBarDirty = true;
+     }
+-    private void updateBossbarInternal() {
++    private synchronized void updateBossbarInternal() { // Diffract
+         // Gale end - Lithium - update boss bar within tick
+         this.raidEvent.setProgress(Mth.clamp(this.getHealthOfLivingRaiders() / this.totalHealth, 0.0F, 1.0F));
+     }
+ 
+-    public float getHealthOfLivingRaiders() {
++    public synchronized float getHealthOfLivingRaiders() {
+         float health = 0.0F;
+ 
+         for (Set<Raider> raiders : this.groupRaiderMap.values()) {
+@@ -648,11 +648,11 @@ public class Raid {
+         return this.raidCooldownTicks == 0 && (this.groupsSpawned < this.numGroups || this.shouldSpawnBonusGroup()) && this.getTotalRaidersAlive() == 0;
+     }
+ 
+-    public int getTotalRaidersAlive() {
++    public synchronized int getTotalRaidersAlive() {
+         return this.groupRaiderMap.values().stream().mapToInt(Set::size).sum();
+     }
+ 
+-    public void removeFromRaid(final ServerLevel level, final Raider raider, final boolean removeFromTotalHealth) {
++    public synchronized void removeFromRaid(final ServerLevel level, final Raider raider, final boolean removeFromTotalHealth) {
+         Set<Raider> raiders = this.groupRaiderMap.get(raider.getWave());
+         if (raiders != null) {
+             boolean couldRemove = raiders.remove(raider);
+@@ -699,7 +699,7 @@ public class Raid {
+         return getOminousBannerTemplate(patternGetter).create();
+     }
+ 
+-    public @Nullable Raider getLeader(final int wave) {
++    public synchronized @Nullable Raider getLeader(final int wave) {
+         return this.groupToLeaderMap.get(wave);
+     }
+ 
+@@ -738,7 +738,7 @@ public class Raid {
+         return this.addWaveMob(level, wave, raider, true);
+     }
+ 
+-    public boolean addWaveMob(final ServerLevel level, final int wave, final Raider raider, final boolean updateHealth) {
++    public synchronized boolean addWaveMob(final ServerLevel level, final int wave, final Raider raider, final boolean updateHealth) {
+         this.groupRaiderMap.computeIfAbsent(wave, v -> Sets.newHashSet());
+         Set<Raider> raiders = this.groupRaiderMap.get(wave);
+         Raider existingCopy = null;
+@@ -765,17 +765,17 @@ public class Raid {
+         return true;
+     }
+ 
+-    public void setLeader(final int wave, final Raider raider) {
++    public synchronized void setLeader(final int wave, final Raider raider) {
+         this.groupToLeaderMap.put(wave, raider);
+         raider.setItemSlot(EquipmentSlot.HEAD, getOminousBannerInstance(raider.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
+         raider.setDropChance(EquipmentSlot.HEAD, 2.0F);
+     }
+ 
+-    public void removeLeader(final int wave) {
++    public synchronized void removeLeader(final int wave) {
+         this.groupToLeaderMap.remove(wave);
+     }
+ 
+-    public BlockPos getCenter() {
++    public synchronized BlockPos getCenter() {
+         return this.center;
+     }
+ 
+@@ -823,11 +823,11 @@ public class Raid {
+         return bonusSpawns > 0 ? random.nextInt(bonusSpawns + 1) : 0;
+     }
+ 
+-    public boolean isActive() {
++    public synchronized boolean isActive() {
+         return this.active;
+     }
+ 
+-    public int getNumGroups(final Difficulty difficulty) {
++    public synchronized int getNumGroups(final Difficulty difficulty) {
+         return switch (difficulty) {
+             case PEACEFUL -> 0;
+             case EASY -> 3;
+@@ -836,7 +836,7 @@ public class Raid {
+         };
+     }
+ 
+-    public float getEnchantOdds() {
++    public synchronized float getEnchantOdds() {
+         int raidOmenLvl = this.getRaidOmenLevel();
+         if (raidOmenLvl == 2) {
+             return 0.1F;
+@@ -849,12 +849,12 @@ public class Raid {
+         }
+     }
+ 
+-    public void addHeroOfTheVillage(final Entity killer) {
++    public synchronized void addHeroOfTheVillage(final Entity killer) {
+         this.heroesOfTheVillage.add(killer.getUUID());
+     }
+ 
+     // CraftBukkit start - a method to get all raiders
+-    public java.util.Collection<Raider> getRaiders() {
++    public synchronized java.util.Collection<Raider> getRaiders() {
+         return this.groupRaiderMap.values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet());
+     }
+     // CraftBukkit end
+diff --git a/net/minecraft/world/level/BaseCommandBlock.java b/net/minecraft/world/level/BaseCommandBlock.java
+index e73026529520c1bc641681ad0709906101b48a4f..707632b4488560fd774f4165771c82c6ad54c527 100644
+--- a/net/minecraft/world/level/BaseCommandBlock.java
++++ b/net/minecraft/world/level/BaseCommandBlock.java
+@@ -91,6 +91,7 @@ public abstract class BaseCommandBlock {
+     }
+ 
+     public boolean performCommand(final ServerLevel level) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.performCommand(level)); // Difflux - commands act world-wide
+         if (level.getGameTime() == this.lastExecution) {
+             return false;
+         }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 5324975538dc94868a381b1c381c88faa40631b1..74be6af0e8e30745277b7ffb5bc85f49203f0d4d 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -119,6 +119,13 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         .build();
+     public final List<TickingBlockEntity> blockEntityTickers = new org.dreeam.leaf.util.list.BlockEntityTickersList(); // SparklyPaper - optimize block entity removals
+     protected final CollectingNeighborUpdater neighborUpdater;
++    // Difflux start - per-thread neighbour update queue (the queue holds chain state across one update cascade)
++    private final int diffluxMaxChainedNeighborUpdates;
++
++    public final CollectingNeighborUpdater diffluxNeighborUpdater() {
++        return Thread.currentThread() instanceof difflux.IslandThread t ? t.neighborUpdater(this, this.diffluxMaxChainedNeighborUpdates) : this.neighborUpdater;
++    }
++    // Difflux end
+     private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
+     private boolean tickingBlockEntities;
+     protected final Thread thread;
+@@ -130,7 +137,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public float rainLevel;
+     protected float oThunderLevel;
+     public float thunderLevel;
+-    protected final RandomSource random = org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random // Leaf - Faster random generator
++    protected final RandomSource random = new difflux.IslandRandom(org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed())); // Paper - replace random // Leaf - Faster random generator // Diffract - per island thread
+     @Deprecated
+     private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
+     private final Holder<DimensionType> dimensionTypeRegistration;
+@@ -180,7 +187,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public final org.purpurmc.purpur.PurpurWorldConfig purpurConfig; // Purpur - Purpur config files
+     public final io.papermc.paper.redstone.RedstoneWireTurbo turbo; // Leaf - SparklyPaper - parallel world ticking - moved to world
+     public static @Nullable BlockPos lastPhysicsProblem; // Spigot
+-    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
++    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.concurrent.ConcurrentHashMap<>(); // Paper - Optimize explosions // Difflux - islands explode concurrently
+     public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
+     public final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Gale - Pufferfish - move random tick random // Leaf - Faster random generator
+     public boolean shouldConsumeArrow = true; // Paper PR - prevent item consumption for cancelled shot events
+@@ -927,6 +934,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         this.biomeManager = new BiomeManager(this, biomeZoomSeed);
+         this.isDebug = isDebug;
+         this.neighborUpdater = new CollectingNeighborUpdater(this, maxChainedNeighborUpdates);
++        this.diffluxMaxChainedNeighborUpdates = maxChainedNeighborUpdates; // Difflux
+         this.registryAccess = registryAccess;
+         this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
+         this.damageSources = new DamageSources(registryAccess);
+@@ -1358,7 +1366,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         final @Block.UpdateFlags int updateFlags,
+         final int updateLimit
+     ) {
+-        this.neighborUpdater.shapeUpdate(direction, neighborState, pos, neighborPos, updateFlags, updateLimit);
++        this.diffluxNeighborUpdater().shapeUpdate(direction, neighborState, pos, neighborPos, updateFlags, updateLimit);
+     }
+ 
+     @Override
+@@ -1580,9 +1588,50 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     public void addBlockEntityTicker(final TickingBlockEntity ticker) {
+         if (!this.paperConfig().unsupportedSettings.ticking.blockEntities) return; // Paper - option to disable ticking
++        if (difflux.Islands.PARALLEL) { synchronized (this.pendingBlockEntityTickers) { this.pendingBlockEntityTickers.add(ticker); } return; } // Difflux - added during an island phase: ticks from next tick
+         (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
+     }
+ 
++    // Difflux start - island ticking of block entities
++    /** Merges pending tickers (as {@link #tickBlockEntities} does first) and returns the ticker list. */
++    public final List<TickingBlockEntity> diffluxBlockEntityTickers() {
++        if (!this.pendingBlockEntityTickers.isEmpty()) {
++            this.blockEntityTickers.addAll(this.pendingBlockEntityTickers);
++            this.pendingBlockEntityTickers.clear();
++        }
++        return this.blockEntityTickers;
++    }
++
++    public final void diffluxBeginParallelBlockEntities() {
++        this.tickingBlockEntities = true;
++    }
++
++    public final void diffluxEndParallelBlockEntities(final java.util.Collection<TickingBlockEntity> removed) {
++        if (!removed.isEmpty()) {
++            this.blockEntityTickers.removeAll(removed);
++        }
++        this.tickingBlockEntities = false;
++    }
++
++    /** Loop body of {@link #tickBlockEntities} for one ticker. */
++    public final void diffluxTickBlockEntity(final TickingBlockEntity ticker, final boolean tickBlockEntities, final List<TickingBlockEntity> removed) {
++        if (ticker.isRemoved()) {
++            removed.add(ticker);
++        } else if (tickBlockEntities && this.diffluxShouldTick(ticker)) {
++            ticker.tick();
++        }
++    }
++
++    private boolean diffluxShouldTick(final TickingBlockEntity ticker) {
++        final net.minecraft.world.level.chunk.LevelChunk owner = ticker.diffluxChunk();
++        if (owner != null) {
++            final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder = owner.moonrise$getChunkHolder();
++            return holder != null && holder.isTickingReady();
++        }
++        return this.shouldTickBlocksAt(ticker.getPos());
++    }
++    // Difflux end
++
+     public void tickBlockEntities() {
+         this.tickingBlockEntities = true;
+         if (!this.pendingBlockEntityTickers.isEmpty()) {
+@@ -2274,6 +2323,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     @Override
+     public long nextSubTickCount() {
++        if (difflux.Islands.PARALLEL) { synchronized (this) { return this.subTickCount++; } } // Difflux - per-island order stays monotonic
+         return this.subTickCount++;
+     }
+ 
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index f9c12fbb316a190880f5ed4b5531243b0e956368..a22933d79cc45a10f3cf924576c8e4a1a3167b78 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -901,7 +901,7 @@ public final class NaturalSpawner {
+             this.unmodifiableMobCategoryCounts = Object2IntMaps.unmodifiable(mobCategoryCounts);
+         }
+ 
+-        private boolean canSpawn(final EntityType<?> type, final Level level, final BlockPos testPos, final ChunkAccess chunk) {
++        private synchronized boolean canSpawn(final EntityType<?> type, final Level level, final BlockPos testPos, final ChunkAccess chunk) { // Difflux - islands spawn concurrently
+             this.lastCheckedPos = testPos;
+             this.lastCheckedType = type;
+             MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, testPos);
+@@ -917,7 +917,7 @@ public final class NaturalSpawner {
+             }
+         }
+ 
+-        private void afterSpawn(final Mob mob, final ChunkAccess chunk) {
++        private synchronized void afterSpawn(final Mob mob, final ChunkAccess chunk) { // Difflux - islands spawn concurrently
+             EntityType<?> type = mob.getType();
+             BlockPos pos = mob.blockPosition();
+             double charge;
+@@ -973,13 +973,13 @@ public final class NaturalSpawner {
+         // Leaf end - Pufferfish - async mob spawning
+ 
+         // CraftBukkit start
+-        private boolean canSpawnForCategoryGlobal(final MobCategory mobCategory, final int limit) {
++        private synchronized boolean canSpawnForCategoryGlobal(final MobCategory mobCategory, final int limit) { // Difflux - islands spawn concurrently
+             int maxMobCount = limit * this.spawnableChunkCount / NaturalSpawner.MAGIC_NUMBER;
+             // CraftBukkit end
+             return this.mobCategoryCounts.getInt(mobCategory) < maxMobCount;
+         }
+ 
+-        private boolean canSpawnForCategoryLocal(final MobCategory mobCategory, final ChunkPos chunkPos) {
++        private synchronized boolean canSpawnForCategoryLocal(final MobCategory mobCategory, final ChunkPos chunkPos) { // Difflux - islands spawn concurrently
+             return this.localMobCapCalculator.canSpawn(mobCategory, chunkPos) || SharedConstants.DEBUG_IGNORE_LOCAL_MOB_CAP;
+         }
+ 
+diff --git a/net/minecraft/world/level/block/RedstoneTorchBlock.java b/net/minecraft/world/level/block/RedstoneTorchBlock.java
+index 6a652a6cca52dccbc1e244eea6c26ffab4517f12..9ca0a05bd742c6caea0581df76ac94af9587559c 100644
+--- a/net/minecraft/world/level/block/RedstoneTorchBlock.java
++++ b/net/minecraft/world/level/block/RedstoneTorchBlock.java
+@@ -62,12 +62,14 @@ public class RedstoneTorchBlock extends BaseTorchBlock {
+     protected void tick(final BlockState state, final ServerLevel level, final BlockPos pos, final RandomSource random) {
+         boolean neighborSignal = this.hasNeighborSignal(level, pos, state);
+         // Paper start - Faster redstone torch rapid clock removal
++        synchronized (level) { // Difflux - torches in several islands share the level's toggle history
+         java.util.ArrayDeque<RedstoneTorchBlock.Toggle> toggles = level.redstoneUpdateInfos;
+         if (toggles != null) {
+             RedstoneTorchBlock.Toggle curr;
+             while ((curr = toggles.peek()) != null && level.getGameTime() - curr.when > 60L) {
+                 toggles.poll();
+             }
++            }
+         }
+         // Paper end - Faster redstone torch rapid clock removal
+ 
+@@ -140,10 +142,16 @@ public class RedstoneTorchBlock extends BaseTorchBlock {
+ 
+     private static boolean isToggledTooFrequently(final Level level, final BlockPos pos, final boolean add) {
+         // Paper start - Faster redstone torch rapid clock removal
++        synchronized (level) { // Difflux - see tick
+         java.util.ArrayDeque<RedstoneTorchBlock.Toggle> toggles = level.redstoneUpdateInfos;
+         if (toggles == null) {
+             toggles = level.redstoneUpdateInfos = new java.util.ArrayDeque<>();
+         }
++        return diffluxIsToggledTooFrequently(toggles, level, pos, add);
++        }
++    }
++
++    private static boolean diffluxIsToggledTooFrequently(final java.util.ArrayDeque<RedstoneTorchBlock.Toggle> toggles, final Level level, final BlockPos pos, final boolean add) {
+         // Paper end - Faster redstone torch rapid clock removal
+         if (add) {
+             toggles.add(new RedstoneTorchBlock.Toggle(pos.immutable(), level.getGameTime()));
+diff --git a/net/minecraft/world/level/block/RedstoneWireBlock.java b/net/minecraft/world/level/block/RedstoneWireBlock.java
+index dd143bd809c80a6b1c95bbdf823fd4b8a98380ea..5b5de5e9bde175085cb298252d0e182a43d396e1 100644
+--- a/net/minecraft/world/level/block/RedstoneWireBlock.java
++++ b/net/minecraft/world/level/block/RedstoneWireBlock.java
+@@ -68,12 +68,26 @@ public class RedstoneWireBlock extends Block {
+ 
+     // Leaf start - SparklyPaper - parallel world ticking - Per world thread redstone signal flag
+     private boolean currentShouldSignal() {
++        if (Thread.currentThread() instanceof difflux.IslandThread island) return !island.wireNoSignal; // Diffract - island threads
+         if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
+             return thread.redstoneShouldSignal;
+         }
+         return org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled ? this.shouldSignalTL.get() : this.shouldSignal;
+     }
+     // Leaf end - SparklyPaper - parallel world ticking - Per world thread redstone signal flag
++    // Difflux start - the flag is per thread on island threads (one wire block instance serves every island)
++    public final boolean diffluxShouldSignal() {
++        return this.currentShouldSignal(); // Diffract
++    }
++
++    public final void diffluxShouldSignal(final boolean value) {
++        final Thread current = Thread.currentThread();
++        if (current instanceof difflux.IslandThread t) t.wireNoSignal = !value;
++        else if (current instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) thread.redstoneShouldSignal = value;
++        else if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) this.shouldSignalTL.set(value);
++        else this.shouldSignal = value;
++    }
++    // Difflux end
+ 
+     public RedstoneWireBlock(final BlockBehaviour.Properties properties) {
+         super(properties);
+@@ -350,6 +364,12 @@ public class RedstoneWireBlock extends Block {
+ 
+     public int getBlockSignal(final Level level, final BlockPos pos) {
+         // Leaf start - SparklyPaper - parallel world ticking
++        if (Thread.currentThread() instanceof difflux.IslandThread island) { // Diffract - island threads
++            island.wireNoSignal = true;
++            final int blockSignal = level.getBestNeighborSignal(pos);
++            island.wireNoSignal = false;
++            return blockSignal;
++        }
+         if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) { // Leaf - SparklyPaper - parallel world ticking - Per world thread redstone signal flag
+             thread.redstoneShouldSignal = false;
+             final int blockSignal = level.getBestNeighborSignal(pos);
+diff --git a/net/minecraft/world/level/block/SaplingBlock.java b/net/minecraft/world/level/block/SaplingBlock.java
+index 31472d5b7b31e3d2495a6cb9f1490cdb4f3b0c9d..cf58f5bd951c444c0877fa5a267cad7fad0c50b2 100644
+--- a/net/minecraft/world/level/block/SaplingBlock.java
++++ b/net/minecraft/world/level/block/SaplingBlock.java
+@@ -61,6 +61,7 @@ public class SaplingBlock extends VegetationBlock implements BonemealableBlock {
+     }
+ 
+     public void advanceTree(final ServerLevel level, final BlockPos pos, final BlockState state, final RandomSource random) {
++        if (difflux.Islands.mustStop() && state.getValue(STAGE) != 0) { difflux.Islands.stopTheWorldRun(() -> this.advanceTree(level, pos, state, random)); return; } // Difflux - tree capture is level-wide
+         if (state.getValue(STAGE) == 0) {
+             level.setBlock(pos, state.cycle(STAGE), Block.UPDATE_NONE);
+         } else {
+diff --git a/net/minecraft/world/level/block/entity/BeaconBlockEntity.java b/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
+index 25ad6d608c43a3b10a019d5783c302e2532e9e3f..22d15666a5cb1b8b6c7977ebe8f2eae5f3bf59e8 100644
+--- a/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
+@@ -346,6 +346,7 @@ public class BeaconBlockEntity extends BlockEntity implements MenuProvider, Name
+         final @Nullable Holder<MobEffect> secondaryPower
+         , final BeaconBlockEntity entity // Paper - pass beacon block entity
+     ) {
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, levels, primaryPower, secondaryPower, entity)); return; } // Difflux - reaches 50+ blocks
+         if (!level.isClientSide() && primaryPower != null) {
+             double range = computeBeaconRange(levels); // Paper - diff out applyEffects logic components - see below
+             int baseAmp = computeEffectAmplifier(levels, primaryPower, secondaryPower); // Paper - diff out applyEffects logic components - see below
+diff --git a/net/minecraft/world/level/block/entity/BellBlockEntity.java b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+index d6e8e13a0f3c883bfbc930faa113b59cfc8c442b..0456bc8dd6245066bb2de8ba51d1412777f76499 100644
+--- a/net/minecraft/world/level/block/entity/BellBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+@@ -137,6 +137,7 @@ public class BellBlockEntity extends BlockEntity {
+     }
+ 
+     private static void makeRaidersGlow(final Level level, final BlockPos blockPos, final List<LivingEntity> nearbyEntities) {
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> makeRaidersGlow(level, blockPos, nearbyEntities)); return; } // Difflux - raiders up to 48 blocks away
+         // Paper start - call bell resonate event and bell reveal raider event
+         final List<org.bukkit.entity.LivingEntity> inRangeRaiders = nearbyEntities.stream().filter(e -> isRaiderWithinRange(blockPos, e)).map(e -> (org.bukkit.entity.LivingEntity) e.getBukkitEntity()).toList();
+         org.bukkit.craftbukkit.event.CraftEventFactory.handleBellResonateEvent(level, blockPos, inRangeRaiders).forEach(e -> glow(e, blockPos));
+diff --git a/net/minecraft/world/level/block/entity/BlockEntity.java b/net/minecraft/world/level/block/entity/BlockEntity.java
+index 953c4adc4e6c3559102aa063551dd2f4e9a18121..7d562e987bf5d085ce45e7da4cf416b1f356b54f 100644
+--- a/net/minecraft/world/level/block/entity/BlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BlockEntity.java
+@@ -42,16 +42,30 @@ public abstract class BlockEntity implements DebugValueSource, TypedInstance<Blo
+     static boolean ignoreBlockEntityUpdates; // Paper - Perf: Optimize Hoppers
+     // Leaf start - SparklyPaper - parallel world ticking - per world hopper flags
+     static boolean shouldIgnoreBlockEntityUpdates() {
+-        return Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread ? thread.ignoreBlockEntityUpdates : ignoreBlockEntityUpdates;
++        final Thread current = Thread.currentThread();
++        if (current instanceof difflux.IslandThread island) return island.ignoreBlockEntityUpdates; // Diffract - island threads
++        return current instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread ? thread.ignoreBlockEntityUpdates : ignoreBlockEntityUpdates;
+     }
+ 
+     static void setIgnoreBlockEntityUpdates(final boolean value) {
+-        if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
++        final Thread current = Thread.currentThread();
++        if (current instanceof difflux.IslandThread island) { // Diffract - island threads
++            island.ignoreBlockEntityUpdates = value;
++        } else if (current instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
+             thread.ignoreBlockEntityUpdates = value;
+         } else {
+             ignoreBlockEntityUpdates = value;
+         }
+     }
++
++    // Diffract - Difflux's names for the same flag
++    static boolean ignoreBlockEntityUpdates() {
++        return shouldIgnoreBlockEntityUpdates();
++    }
++
++    static void ignoreBlockEntityUpdates(final boolean value) {
++        setIgnoreBlockEntityUpdates(value);
++    }
+     // Leaf end - SparklyPaper - parallel world ticking - per world hopper flags
+     // CraftBukkit start - data containers
+     private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
+diff --git a/net/minecraft/world/level/block/entity/ConduitBlockEntity.java b/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
+index 30d64624ec24ece67ced7a30ea19886546f2dd07..4031bef641ab7b643953c781c83cf55abd1481ad 100644
+--- a/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
+@@ -174,6 +174,7 @@ public class ConduitBlockEntity extends BlockEntity {
+     }
+ 
+     private static void applyEffects(Level level, BlockPos worldPosition, int effectRange) { // i = effect range in blocks
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, effectRange)); return; } // Difflux - reaches up to 96 blocks
+         // CraftBukkit end
+         int x = worldPosition.getX();
+         int y = worldPosition.getY();
+diff --git a/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java b/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java
+index d40220a3e122983002bfe25356bccd62fbae5f0a..91af8f34065d3f9009e4fbab3067e8b9732177af 100644
+--- a/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java
+@@ -28,7 +28,7 @@ public class EnchantingTableBlockEntity extends BlockEntity implements Nameable
+     public float rot;
+     public float oRot;
+     public float tRot;
+-    private static final RandomSource RANDOM = RandomSource.create();
++    private static final RandomSource RANDOM = RandomSource.createThreadSafe(); // Difflux - enchanting tables tick on several island threads
+     private @Nullable Component name;
+     // Leaf start - Fix Pufferfish and Purpur patches - Fix persistent enchanting table lapis duplication
+     private final net.minecraft.world.SimpleContainer lapis = new net.minecraft.world.SimpleContainer(1) {
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index ed662a05a723c760f289599d86d234d60c9ca641..4e887f784fbe7eee4d8b0d46af8ccd222225579f 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -230,7 +230,25 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     // Paper start - Perf: Optimize Hoppers
+     public static boolean skipHopperEvents;
+     private static boolean skipPullModeEventFire;
++    // Difflux start - per thread on island threads
++    private static boolean skipPullModeEventFire() {
++        return shouldSkipPullModeEventFire(); // Diffract
++    }
++
++    private static void skipPullModeEventFire(final boolean value) {
++        setSkipPullModeEventFire(value); // Diffract
++    }
++    // Difflux end
+     private static boolean skipPushModeEventFire;
++    // Difflux start - per thread on island threads
++    private static boolean skipPushModeEventFire() {
++        return shouldSkipPushModeEventFire(); // Diffract
++    }
++
++    private static void skipPushModeEventFire(final boolean value) {
++        setSkipPushModeEventFire(value); // Diffract
++    }
++    // Difflux end
+ 
+     // Leaf start - SparklyPaper - parallel world ticking - per world hopper flags
+     private static boolean shouldSkipHopperEvents() {
+@@ -238,11 +256,15 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     }
+ 
+     private static boolean shouldSkipPullModeEventFire() {
+-        return Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread ? thread.skipPullModeEventFire : skipPullModeEventFire;
++        final Thread current = Thread.currentThread();
++        if (current instanceof difflux.IslandThread island) return island.skipPullModeEventFire; // Diffract - island threads
++        return current instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread ? thread.skipPullModeEventFire : skipPullModeEventFire;
+     }
+ 
+     private static void setSkipPullModeEventFire(final boolean value) {
+-        if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
++        if (Thread.currentThread() instanceof difflux.IslandThread island) { // Diffract - island threads
++            island.skipPullModeEventFire = value;
++        } else if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
+             thread.skipPullModeEventFire = value;
+         } else {
+             skipPullModeEventFire = value;
+@@ -250,11 +272,15 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     }
+ 
+     private static boolean shouldSkipPushModeEventFire() {
+-        return Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread ? thread.skipPushModeEventFire : skipPushModeEventFire;
++        final Thread current = Thread.currentThread();
++        if (current instanceof difflux.IslandThread island) return island.skipPushModeEventFire; // Diffract - island threads
++        return current instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread ? thread.skipPushModeEventFire : skipPushModeEventFire;
+     }
+ 
+     private static void setSkipPushModeEventFire(final boolean value) {
+-        if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
++        if (Thread.currentThread() instanceof difflux.IslandThread island) { // Diffract - island threads
++            island.skipPushModeEventFire = value;
++        } else if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) {
+             thread.skipPushModeEventFire = value;
+         } else {
+             skipPushModeEventFire = value;
+diff --git a/net/minecraft/world/level/block/entity/TickingBlockEntity.java b/net/minecraft/world/level/block/entity/TickingBlockEntity.java
+index 28e3b73507b988f7234cbf29c4024c88180d0aef..9a681fbe3fb8bd210946131625b90f5e06f1e7d7 100644
+--- a/net/minecraft/world/level/block/entity/TickingBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/TickingBlockEntity.java
+@@ -10,4 +10,9 @@ public interface TickingBlockEntity {
+     BlockPos getPos();
+ 
+     String getType();
++
++    /** Difflux: the chunk this ticker belongs to, if known (lets island partitioning skip hash lookups). */
++    default net.minecraft.world.level.chunk.@org.jspecify.annotations.Nullable LevelChunk diffluxChunk() {
++        return null;
++    }
+ }
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 9851a60140f9989fbac317db200d8484d43ee16c..6e43f244b17248907689cd6ae2425c3684fd0d23 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -62,7 +62,8 @@ import net.minecraft.world.ticks.TickContainerAccess;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk { // Paper - rewrite chunk system // Paper - get block chunk optimisation
++public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk {
++    public difflux.Islands.Cell diffluxCell; // Difflux - cached island-grid cell // Paper - rewrite chunk system // Paper - get block chunk optimisation
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final TickingBlockEntity NULL_TICKER = new TickingBlockEntity() {
+         @Override
+@@ -1022,6 +1023,11 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             this.cachedPos = this.blockEntity.getBlockPos(); // Leaf - Cache tile entity position
+         }
+ 
++        @Override
++        public LevelChunk diffluxChunk() { // Difflux
++            return LevelChunk.this;
++        }
++
+         @Override
+         public void tick() {
+             if (!this.blockEntity.isRemoved() && this.blockEntity.hasLevel()) {
+@@ -1122,6 +1128,11 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             // Leaf end - Improve BlockEntity ticking isRemoved check
+         }
+ 
++        @Override
++        public LevelChunk diffluxChunk() { // Difflux
++            return this.ticker.diffluxChunk();
++        }
++
+         @Override
+         public void tick() {
+             this.ticker.tick();
+diff --git a/net/minecraft/world/level/pathfinder/PathTypeCache.java b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+index 24c97627f3d6848729a6985d253838747e1ad2d1..56f46edb8159c2faa42cecca66f0f3ac59bb744e 100644
+--- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
++++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+@@ -6,36 +6,35 @@ import net.minecraft.world.level.BlockGetter;
+ import org.jspecify.annotations.Nullable;
+ 
+ public class PathTypeCache {
++    // Difflux start - one immutable entry per slot, so concurrent island threads never see a key with another key's type
++    private record Entry(long key, PathType type) {
++    }
++
+     private static final int SIZE = 4096;
+     private static final int MASK = 4095;
+-    private final long[] positions = new long[4096];
+-    private final PathType[] pathTypes = new PathType[4096];
++    private final Entry[] entries = new Entry[4096];
+ 
+     public PathType getOrCompute(final BlockGetter level, final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        PathType cachedPathType = this.get(index, key);
+-        return cachedPathType != null ? cachedPathType : this.compute(level, pos, index, key);
+-    }
+-
+-    private @Nullable PathType get(final int index, final long key) {
+-        return this.positions[index] == key ? this.pathTypes[index] : null;
+-    }
+-
+-    private PathType compute(final BlockGetter level, final BlockPos pos, final int index, final long key) {
+-        PathType pathType = WalkNodeEvaluator.leaf$pathType(level, pos); // Leaf - Cache block state tags
+-        this.positions[index] = key;
+-        this.pathTypes[index] = pathType;
++        final Entry e = this.entries[index];
++        if (e != null && e.key == key) {
++            return e.type;
++        }
++        PathType pathType = WalkNodeEvaluator.leaf$pathType(level, pos); // Diffract - Leaf cached tags, Difflux race-free entries
++        this.entries[index] = new Entry(key, pathType);
+         return pathType;
+     }
+ 
+     public void invalidate(final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        if (this.positions[index] == key) {
+-            this.pathTypes[index] = null;
++        final Entry e = this.entries[index];
++        if (e != null && e.key == key) {
++            this.entries[index] = null;
+         }
+     }
++    // Difflux end
+ 
+     private static int index(final long pos) {
+         return (int)HashCommon.mix(pos) & 4095;
+diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
+index d2a379b55467af19d9c7915e6964f97ca7ea264f..38661747e289da94d7f72349eadbb39accda0349 100644
+--- a/net/minecraft/world/level/storage/SavedDataStorage.java
++++ b/net/minecraft/world/level/storage/SavedDataStorage.java
+@@ -62,7 +62,7 @@ public class SavedDataStorage implements AutoCloseable {
+         }
+     }
+ 
+-    public <T extends SavedData> T computeIfAbsent(final SavedDataType<T> type) {
++    public synchronized <T extends SavedData> T computeIfAbsent(final SavedDataType<T> type) { // Difflux - island code may look up saved data
+         T data = this.get(type);
+         if (data != null) {
+             return data;
+@@ -73,7 +73,7 @@ public class SavedDataStorage implements AutoCloseable {
+         return newData;
+     }
+ 
+-    public <T extends SavedData> @Nullable T get(final SavedDataType<T> type) {
++    public synchronized <T extends SavedData> @Nullable T get(final SavedDataType<T> type) { // Difflux - island code may look up saved data
+         Optional<SavedData> data = this.cache.get(type);
+         if (data == null) {
+             data = Optional.ofNullable(this.readSavedData(type));
+@@ -101,7 +101,7 @@ public class SavedDataStorage implements AutoCloseable {
+         return null;
+     }
+ 
+-    public <T extends SavedData> void set(final SavedDataType<T> type, final T data) {
++    public synchronized <T extends SavedData> void set(final SavedDataType<T> type, final T data) { // Difflux - island code may look up saved data
+         this.cache.put(type, Optional.of(data));
+         data.setDirty();
+     }
+diff --git a/net/minecraft/world/scores/Scoreboard.java b/net/minecraft/world/scores/Scoreboard.java
+index ccff13ea50431fbde5b1e0238a8534fab06aa786..c382352a90cf0edacf99296c57e42e1dad28956f 100644
+--- a/net/minecraft/world/scores/Scoreboard.java
++++ b/net/minecraft/world/scores/Scoreboard.java
+@@ -37,11 +37,11 @@ public class Scoreboard {
+     private final Object2ObjectMap<String, PlayerTeam> teamsByName = new Object2ObjectOpenHashMap<>();
+     private final Object2ObjectMap<String, PlayerTeam> teamsByPlayer = new Object2ObjectOpenHashMap<>();
+ 
+-    public @Nullable Objective getObjective(final @Nullable String name) {
++    public synchronized @Nullable Objective getObjective(final @Nullable String name) {
+         return this.objectivesByName.get(name);
+     }
+ 
+-    public Objective addObjective(
++    public synchronized Objective addObjective(
+         final String name,
+         final ObjectiveCriteria criteria,
+         final Component displayName,
+@@ -60,7 +60,7 @@ public class Scoreboard {
+         return objective;
+     }
+ 
+-    public final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) {
++    public synchronized final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) {
+         this.objectivesByCriteria.getOrDefault(criteria, Collections.emptyList()).forEach(o -> operation.accept(this.getOrCreatePlayerScore(name, o, true)));
+     }
+ 
+@@ -68,11 +68,11 @@ public class Scoreboard {
+         return this.playerScores.computeIfAbsent(name, k -> new PlayerScores());
+     }
+ 
+-    public ScoreAccess getOrCreatePlayerScore(final ScoreHolder holder, final Objective objective) {
++    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder holder, final Objective objective) {
+         return this.getOrCreatePlayerScore(holder, objective, false);
+     }
+ 
+-    public ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) {
++    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) {
+         final boolean canModify = forceWritable || !objective.getCriteria().isReadOnly();
+         PlayerScores playerScore = this.getOrCreatePlayerInfo(scoreHolder.getScoreboardName());
+         final MutableBoolean requiresSync = new MutableBoolean();
+@@ -158,12 +158,12 @@ public class Scoreboard {
+         };
+     }
+ 
+-    public @Nullable ReadOnlyScoreInfo getPlayerScoreInfo(final ScoreHolder name, final Objective objective) {
++    public synchronized @Nullable ReadOnlyScoreInfo getPlayerScoreInfo(final ScoreHolder name, final Objective objective) {
+         PlayerScores playerScore = this.playerScores.get(name.getScoreboardName());
+         return playerScore != null ? playerScore.get(objective) : null;
+     }
+ 
+-    public Collection<PlayerScoreEntry> listPlayerScores(final Objective objective) {
++    public synchronized Collection<PlayerScoreEntry> listPlayerScores(final Objective objective) {
+         List<PlayerScoreEntry> result = new ArrayList<>();
+         this.playerScores.forEach((player, scores) -> {
+             Score score = scores.get(objective);
+@@ -174,26 +174,26 @@ public class Scoreboard {
+         return result;
+     }
+ 
+-    public Collection<Objective> getObjectives() {
++    public synchronized Collection<Objective> getObjectives() {
+         return this.objectivesByName.values();
+     }
+ 
+-    public Collection<String> getObjectiveNames() {
++    public synchronized Collection<String> getObjectiveNames() {
+         return this.objectivesByName.keySet();
+     }
+ 
+-    public Collection<ScoreHolder> getTrackedPlayers() {
++    public synchronized Collection<ScoreHolder> getTrackedPlayers() {
+         return this.playerScores.keySet().stream().map(ScoreHolder::forNameOnly).toList();
+     }
+ 
+-    public void resetAllPlayerScores(final ScoreHolder player) {
++    public synchronized void resetAllPlayerScores(final ScoreHolder player) {
+         PlayerScores removed = this.playerScores.remove(player.getScoreboardName());
+         if (removed != null) {
+             this.onPlayerRemoved(player);
+         }
+     }
+ 
+-    public void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) {
++    public synchronized void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) {
+         PlayerScores scores = this.playerScores.get(player.getScoreboardName());
+         if (scores != null) {
+             boolean hasRemoved = scores.remove(objective);
+@@ -208,12 +208,12 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public Object2IntMap<Objective> listPlayerScores(final ScoreHolder player) {
++    public synchronized Object2IntMap<Objective> listPlayerScores(final ScoreHolder player) {
+         PlayerScores scores = this.playerScores.get(player.getScoreboardName());
+         return scores != null ? scores.listScores() : Object2IntMaps.emptyMap();
+     }
+ 
+-    public void removeObjective(final Objective objective) {
++    public synchronized void removeObjective(final Objective objective) {
+         this.objectivesByName.remove(objective.getName());
+ 
+         for (DisplaySlot value : DisplaySlot.values()) {
+@@ -234,19 +234,19 @@ public class Scoreboard {
+         this.onObjectiveRemoved(objective);
+     }
+ 
+-    public void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
++    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
+         this.displayObjectives.put(slot, objective);
+     }
+ 
+-    public @Nullable Objective getDisplayObjective(final DisplaySlot slot) {
++    public synchronized @Nullable Objective getDisplayObjective(final DisplaySlot slot) {
+         return this.displayObjectives.get(slot);
+     }
+ 
+-    public @Nullable PlayerTeam getPlayerTeam(final String name) {
++    public synchronized @Nullable PlayerTeam getPlayerTeam(final String name) {
+         return this.teamsByName.get(name);
+     }
+ 
+-    public PlayerTeam addPlayerTeam(final String name) {
++    public synchronized PlayerTeam addPlayerTeam(final String name) {
+         PlayerTeam team = this.getPlayerTeam(name);
+         if (team != null) {
+             LOGGER.warn("Requested creation of existing team '{}'", name);
+@@ -259,7 +259,7 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public void removePlayerTeam(final PlayerTeam team) {
++    public synchronized void removePlayerTeam(final PlayerTeam team) {
+         this.teamsByName.remove(team.getName());
+ 
+         for (String player : team.getPlayers()) {
+@@ -270,7 +270,7 @@ public class Scoreboard {
+         team.getPlayers().clear(); // Paper - Clear scoreboard team entries on unregister
+     }
+ 
+-    public boolean addPlayerToTeam(final String player, final PlayerTeam team) {
++    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) {
+         if (this.getPlayersTeam(player) != null) {
+             this.removePlayerFromTeam(player);
+         }
+@@ -279,7 +279,7 @@ public class Scoreboard {
+         return team.getPlayers().add(player);
+     }
+ 
+-    public boolean removePlayerFromTeam(final String player) {
++    public synchronized boolean removePlayerFromTeam(final String player) {
+         PlayerTeam team = this.getPlayersTeam(player);
+         if (team != null) {
+             this.removePlayerFromTeam(player, team);
+@@ -289,7 +289,7 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public void removePlayerFromTeam(final String player, final PlayerTeam team) {
++    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) {
+         if (this.getPlayersTeam(player) != team) {
+             throw new IllegalStateException("Player is either on another team or not on any team. Cannot remove from team '" + team.getName() + "'.");
+         }
+@@ -298,25 +298,25 @@ public class Scoreboard {
+         team.getPlayers().remove(player);
+     }
+ 
+-    public Collection<String> getTeamNames() {
++    public synchronized Collection<String> getTeamNames() {
+         return this.teamsByName.keySet();
+     }
+ 
+-    public Collection<PlayerTeam> getPlayerTeams() {
++    public synchronized Collection<PlayerTeam> getPlayerTeams() {
+         return this.teamsByName.values();
+     }
+ 
+-    public @Nullable PlayerTeam getPlayersTeam(final String name) {
++    public synchronized @Nullable PlayerTeam getPlayersTeam(final String name) {
+         return this.teamsByPlayer.get(name);
+     }
+ 
+-    public void onObjectiveAdded(final Objective objective) {
++    public synchronized void onObjectiveAdded(final Objective objective) {
+     }
+ 
+-    public void onObjectiveChanged(final Objective objective) {
++    public synchronized void onObjectiveChanged(final Objective objective) {
+     }
+ 
+-    public void onObjectiveRemoved(final Objective objective) {
++    public synchronized void onObjectiveRemoved(final Objective objective) {
+     }
+ 
+     protected void onScoreChanged(final ScoreHolder owner, final Objective objective, final Score score) {
+@@ -325,22 +325,22 @@ public class Scoreboard {
+     protected void onScoreLockChanged(final ScoreHolder owner, final Objective objective) {
+     }
+ 
+-    public void onPlayerRemoved(final ScoreHolder player) {
++    public synchronized void onPlayerRemoved(final ScoreHolder player) {
+     }
+ 
+-    public void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
++    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
+     }
+ 
+-    public void onTeamAdded(final PlayerTeam team) {
++    public synchronized void onTeamAdded(final PlayerTeam team) {
+     }
+ 
+-    public void onTeamChanged(final PlayerTeam team) {
++    public synchronized void onTeamChanged(final PlayerTeam team) {
+     }
+ 
+-    public void onTeamRemoved(final PlayerTeam team) {
++    public synchronized void onTeamRemoved(final PlayerTeam team) {
+     }
+ 
+-    public void entityRemoved(final Entity entity) {
++    public synchronized void entityRemoved(final Entity entity) {
+         if (!(entity instanceof Player) && !entity.isAlive()) {
+             this.resetAllPlayerScores(entity);
+             this.removePlayerFromTeam(entity.getScoreboardName());
+diff --git a/net/minecraft/world/ticks/LevelTicks.java b/net/minecraft/world/ticks/LevelTicks.java
+index 7bf9e93692debcef511bfa316aeef32ae8a7d3b7..9ab2dc664c7624864f4f49e3a74ea25a5e6634d7 100644
+--- a/net/minecraft/world/ticks/LevelTicks.java
++++ b/net/minecraft/world/ticks/LevelTicks.java
+@@ -69,6 +69,11 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+ 
+     @Override
+     public void schedule(final ScheduledTick<T> tick) {
++        if (difflux.Islands.PARALLEL) { synchronized (this) { this.diffluxSchedule(tick); } return; } // Difflux - shared next-tick map
++        this.diffluxSchedule(tick);
++    }
++
++    private void diffluxSchedule(final ScheduledTick<T> tick) {
+         long chunkKey = ChunkPos.pack(tick.pos());
+         LevelChunkTicks<T> tickContainer = this.allContainers.get(chunkKey);
+         if (tickContainer == null) {
+@@ -90,6 +95,25 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+         profiler.pop();
+     }
+ 
++    // Difflux start - island mode: collect serially (vanilla order and cap), run per island
++    public void diffluxCollect(final long currentTick, final int maxTicksToProcess) {
++        this.collectTicks(currentTick, maxTicksToProcess, Profiler.get());
++    }
++
++    /** Next collected tick in vanilla run order, or null. Marks it as run (vanilla's alreadyRunThisTick). */
++    public @org.jspecify.annotations.Nullable ScheduledTick<T> diffluxPollCollected() {
++        final ScheduledTick<T> entry = this.toRunThisTick.poll();
++        if (entry != null) {
++            this.alreadyRunThisTick.add(entry);
++        }
++        return entry;
++    }
++
++    public void diffluxCleanup() {
++        this.cleanupAfterTick();
++    }
++    // Difflux end
++
+     private void collectTicks(final long currentTick, final int maxTicksToProcess, final ProfilerFiller profiler) {
+         this.sortContainersToTick(currentTick);
+         profiler.incrementCounter("containersToTick", this.containersToTick.size());
+@@ -206,6 +230,10 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+ 
+     @Override
+     public boolean willTickThisTick(final BlockPos pos, final T type) {
++        final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - the island holds its remaining ticks
++        if (diffluxIsland != null) {
++            return diffluxIsland.willTick(this, ScheduledTick.probe(type, pos));
++        }
+         this.calculateTickSetIfNeeded();
+         return this.toRunThisTickSet.contains(ScheduledTick.probe(type, pos));
+     }

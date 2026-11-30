@@ -1,0 +1,376 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 03:38:27 +0100
+Subject: [PATCH] Exact many-player scans: nearest-player index and Guava-free
+ waypoint table
+
+F1. ServerLevel answers getNearestPlayer / TargetingConditions player
+queries / hasNearbyAlivePlayer* from diffluence.PlayerIndex (exact, verified;
+vanilla fallback). ServerWaypointManager keeps HashBasedTable's per-receiver
+order with a direct column index instead of Guava view scans.
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index b8ebf7dd316a737f5b96b9071676917a9170106c..14525db30c4f72de2945b0fa7c8b43eb4a4d4351 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -3009,6 +3009,65 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         return this.players;
+     }
+ 
++    // Diffluence start - F1 exact nearest-player index
++    public final diffluence.PlayerIndex diffluencePlayerIndex = new diffluence.PlayerIndex(this);
++
++    @Override
++    public net.minecraft.world.entity.player.@Nullable Player getNearestPlayer(final double x, final double y, final double z, final double range, final java.util.function.@Nullable Predicate<Entity> predicate) {
++        if (diffluence.PlayerIndex.enabled()) {
++            final net.minecraft.world.entity.player.Player r = this.diffluencePlayerIndex.nearest(x, y, z, range, predicate);
++            if (this.diffluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.getNearestPlayer(x, y, z, range, predicate);
++    }
++
++    @Override
++    public net.minecraft.world.entity.player.@Nullable Player getNearestPlayer(final net.minecraft.world.entity.ai.targeting.TargetingConditions targetConditions, final net.minecraft.world.entity.LivingEntity source) {
++        if (diffluence.PlayerIndex.enabled()) {
++            final net.minecraft.world.entity.player.Player r = this.diffluencePlayerIndex.nearestTargeting(targetConditions, source, source.getX(), source.getY(), source.getZ());
++            if (this.diffluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.getNearestPlayer(targetConditions, source);
++    }
++
++    @Override
++    public net.minecraft.world.entity.player.@Nullable Player getNearestPlayer(final net.minecraft.world.entity.ai.targeting.TargetingConditions targetConditions, final net.minecraft.world.entity.LivingEntity source, final double x, final double y, final double z) {
++        if (diffluence.PlayerIndex.enabled()) {
++            final net.minecraft.world.entity.player.Player r = this.diffluencePlayerIndex.nearestTargeting(targetConditions, source, x, y, z);
++            if (this.diffluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.getNearestPlayer(targetConditions, source, x, y, z);
++    }
++
++    @Override
++    public boolean hasNearbyAlivePlayer(final double x, final double y, final double z, final double range) {
++        if (diffluence.PlayerIndex.enabled()) {
++            final boolean r = this.diffluencePlayerIndex.anyWithin(x, y, z, range, diffluence.PlayerIndex.ALIVE_NON_SPECTATOR);
++            if (this.diffluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.hasNearbyAlivePlayer(x, y, z, range);
++    }
++
++    @Override
++    public boolean hasNearbyAlivePlayerThatAffectsSpawning(final double x, final double y, final double z, final double range) {
++        if (diffluence.PlayerIndex.enabled()) {
++            final boolean r = this.diffluencePlayerIndex.anyWithin(x, y, z, range, net.minecraft.world.entity.EntitySelector.PLAYER_AFFECTS_SPAWNING);
++            if (this.diffluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.hasNearbyAlivePlayerThatAffectsSpawning(x, y, z, range);
++    }
++    // Diffluence end - F1
++
+     @Override
+     public void updatePOIOnBlockStateChange(final BlockPos pos, final BlockState oldState, final BlockState newState) {
+         Optional<Holder<PoiType>> oldType = PoiTypes.forState(oldState);
+@@ -3472,6 +3531,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             // ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server; moved down below valid=true
+             if (entity instanceof ServerPlayer player) {
+                 ServerLevel.this.players.add(player);
++                diffluence.PlayerIndex.onPlayerListChanged(); // Diffluence - F1
+                 if (player.isReceivingWaypoints()) {
+                     ServerLevel.this.getWaypointManager().addPlayer(player);
+                 }
+@@ -3549,6 +3609,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             ServerLevel.this.getChunkSource().removeEntity(entity);
+             if (entity instanceof ServerPlayer player) {
+                 ServerLevel.this.players.remove(player);
++                diffluence.PlayerIndex.onPlayerListChanged(); // Diffluence - F1
+                 ServerLevel.this.getWaypointManager().removePlayer(player);
+                 ServerLevel.this.updateSleepingPlayerList();
+             }
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 6774051521794990278d5ef5cf6b3dab05d3337e..f52bad211bfb18228ad56a19fbb2f7f409cc1827 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -28,6 +28,142 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         this.locatorBarEnabled = serverLevel.getGameRules().get(GameRules.LOCATOR_BAR);
+         this.level = serverLevel; // Leaf - SparklyPaper - parallel world ticking
+     }
++
++    // Diffluence start - F1 exact waypoint table without Guava view scans.
++    // rows mirror HashBasedTable's backing map (LinkedHashMap of LinkedHashMap), so per-receiver
++    // iteration order (the only order a client can observe) is identical; cols is a direct column index.
++    private static final class DiffluenceCfg {
++        static final boolean FAST = diffluence.DiffluenceConfig.flag("waypointTable", true);
++        static final boolean VERIFY = FAST && diffluence.DiffluenceConfig.VERIFY;
++    }
++    // decided once per manager at construction (after profile defaults); never mixes paths
++    private final boolean DIFFLUENCE_FAST = DiffluenceCfg.FAST;
++    public static boolean diffluenceFastEnabled() { return DiffluenceCfg.FAST; }
++    private final java.util.LinkedHashMap<ServerPlayer, java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection>> diffluenceRows = new java.util.LinkedHashMap<>();
++    private final java.util.HashMap<WaypointTransmitter, java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection>> diffluenceCols = new java.util.HashMap<>();
++    private final boolean DIFFLUENCE_VERIFY = DiffluenceCfg.VERIFY;
++    public static long diffluenceVerifyChecks, diffluenceVerifyFails;
++    private int diffluenceOps;
++    private ServerPlayer[] diffluenceScratchP = new ServerPlayer[16];
++    private WaypointTransmitter[] diffluenceScratchW = new WaypointTransmitter[16];
++
++    private WaypointTransmitter.Connection cPut(final ServerPlayer player, final WaypointTransmitter waypoint, final WaypointTransmitter.Connection connection) {
++        if (DIFFLUENCE_VERIFY) this.connections.put(player, waypoint, connection);
++        this.diffluenceCols.computeIfAbsent(waypoint, k -> new java.util.HashMap<>()).put(player, connection);
++        return this.diffluenceRows.computeIfAbsent(player, k -> new java.util.LinkedHashMap<>()).put(waypoint, connection);
++    }
++
++    private WaypointTransmitter.Connection cRemove(final ServerPlayer player, final WaypointTransmitter waypoint) {
++        if (DIFFLUENCE_VERIFY) this.connections.remove(player, waypoint);
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
++        if (row == null) {
++            return null;
++        }
++        final WaypointTransmitter.Connection old = row.remove(waypoint);
++        if (old == null) {
++            return null;
++        }
++        if (row.isEmpty()) {
++            this.diffluenceRows.remove(player);
++        }
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
++        if (col != null) {
++            col.remove(player);
++            if (col.isEmpty()) {
++                this.diffluenceCols.remove(waypoint);
++            }
++        }
++        return old;
++    }
++
++    private WaypointTransmitter.Connection cGet(final ServerPlayer player, final WaypointTransmitter waypoint) {
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
++        return row == null ? null : row.get(waypoint);
++    }
++
++    private boolean cContains(final ServerPlayer player, final WaypointTransmitter waypoint) {
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
++        return col != null && col.containsKey(player);
++    }
++
++    /** Verify mode: the mirrored Guava table must hold the same pairs with identical per-receiver order. */
++    private void cVerify() {
++        if (!DIFFLUENCE_VERIFY || (++this.diffluenceOps & 255) != 0) return;
++        diffluenceVerifyChecks++;
++        boolean ok = new java.util.ArrayList<>(this.connections.rowKeySet()).equals(new java.util.ArrayList<>(this.diffluenceRows.keySet()));
++        if (ok) {
++            for (java.util.Map.Entry<ServerPlayer, java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection>> e : this.diffluenceRows.entrySet()) {
++                java.util.Map<WaypointTransmitter, WaypointTransmitter.Connection> g = this.connections.row(e.getKey());
++                if (!new java.util.ArrayList<>(g.entrySet()).equals(new java.util.ArrayList<>(e.getValue().entrySet()))) { ok = false; break; }
++            }
++        }
++        int colPairs = 0;
++        for (java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> c : this.diffluenceCols.values()) colPairs += c.size();
++        ok &= colPairs == this.connections.size();
++        if (!ok && diffluenceVerifyFails++ < 10) {
++            System.out.println("[Diffluence] verify waypointTable MISMATCH rows=" + this.diffluenceRows.size() + " guavaRows=" + this.connections.rowKeySet().size()
++                + " pairs=" + colPairs + " guavaPairs=" + this.connections.size());
++        }
++    }
++
++    private void cUpdateWaypoint(final WaypointTransmitter waypoint) {
++        this.cVerify();
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
++        int n = 0;
++        if (col != null) {
++            if (this.diffluenceScratchP.length < col.size()) {
++                this.diffluenceScratchP = new ServerPlayer[Math.max(col.size(), this.diffluenceScratchP.length * 2)];
++            }
++            for (ServerPlayer p : col.keySet()) {
++                this.diffluenceScratchP[n++] = p;
++            }
++        }
++        final ServerPlayer[] snap = this.diffluenceScratchP;
++        for (int i = 0; i < n; ++i) {
++            final ServerPlayer receiver = snap[i];
++            snap[i] = null;
++            // vanilla reads the live value of each snapshotted entry when it is processed
++            final WaypointTransmitter.Connection connection = this.cGet(receiver, waypoint);
++            if (connection != null) {
++                this.updateConnection(receiver, waypoint, connection);
++            }
++        }
++        for (ServerPlayer player : this.players) {
++            if (!this.cContains(player, waypoint)) {
++                this.createConnection(player, waypoint);
++            }
++        }
++    }
++
++    private void cUpdatePlayer(final ServerPlayer player) {
++        this.cVerify();
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
++        int n = 0;
++        if (row != null) {
++            if (this.diffluenceScratchW.length < row.size()) {
++                this.diffluenceScratchW = new WaypointTransmitter[Math.max(row.size(), this.diffluenceScratchW.length * 2)];
++            }
++            for (WaypointTransmitter w : row.keySet()) {
++                this.diffluenceScratchW[n++] = w;
++            }
++        }
++        final WaypointTransmitter[] snap = this.diffluenceScratchW;
++        for (int i = 0; i < n; ++i) {
++            final WaypointTransmitter waypoint = snap[i];
++            snap[i] = null;
++            final WaypointTransmitter.Connection connection = this.cGet(player, waypoint);
++            if (connection != null) {
++                this.updateConnection(player, waypoint, connection);
++            }
++        }
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> rowAfter = this.diffluenceRows.get(player);
++        for (WaypointTransmitter waypoint : this.waypoints) {
++            if (rowAfter == null ? !this.cContains(player, waypoint) : !rowAfter.containsKey(waypoint)) {
++                this.createConnection(player, waypoint);
++            }
++        }
++    }
++    // Diffluence end - F1
+     // Paper end - optimize ServerWaypointManager with locator bar disabled
+ 
+     @Override
+@@ -45,6 +181,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public void updateWaypoint(final WaypointTransmitter waypoint) {
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot update waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (DIFFLUENCE_FAST) { if (this.waypoints.contains(waypoint)) this.cUpdateWaypoint(waypoint); return; } // Diffluence - F1
+         if (this.waypoints.contains(waypoint)) {
+             Map<ServerPlayer, WaypointTransmitter.Connection> playerConnection = Tables.transpose(this.connections).row(waypoint);
+             SetView<ServerPlayer> potentialPlayers = Sets.difference(this.players, playerConnection.keySet());
+@@ -62,6 +199,19 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot untrack waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        // Diffluence start - F1
++        if (DIFFLUENCE_FAST) {
++            final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
++            if (col != null) {
++                for (ServerPlayer player : new java.util.ArrayList<>(col.keySet())) {
++                    final WaypointTransmitter.Connection c = this.cRemove(player, waypoint);
++                    if (c != null) c.disconnect();
++                }
++            }
++            this.waypoints.remove(waypoint);
++            return;
++        }
++        // Diffluence end - F1
+         this.connections.column(waypoint).forEach((player, connection) -> connection.disconnect());
+         Tables.transpose(this.connections).row(waypoint).clear();
+         this.waypoints.remove(waypoint);
+@@ -85,6 +235,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public void updatePlayer(final ServerPlayer player) {
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot update player for waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (DIFFLUENCE_FAST) { this.cUpdatePlayer(player); return; } // Diffluence - F1
+         Map<WaypointTransmitter, WaypointTransmitter.Connection> waypointConnections = this.connections.row(player);
+         SetView<WaypointTransmitter> potentialWaypoints = Sets.difference(this.waypoints, waypointConnections.keySet());
+ 
+@@ -99,6 +250,20 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void removePlayer(final ServerPlayer player) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot remove player from waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        // Diffluence start - F1
++        if (DIFFLUENCE_FAST) {
++            final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
++            if (row != null) {
++                for (WaypointTransmitter w : new java.util.ArrayList<>(row.keySet())) {
++                    final WaypointTransmitter.Connection c = this.cRemove(player, w);
++                    if (c != null) c.disconnect();
++                }
++            }
++            this.untrackWaypoint(player);
++            this.players.remove(player);
++            return;
++        }
++        // Diffluence end - F1
+         this.connections.row(player).values().removeIf(connection -> {
+             connection.disconnect();
+             return true;
+@@ -109,6 +274,16 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void breakAllConnections() {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot break all waypoint connections off-main"); // Leaf - SparklyPaper - parallel world ticking
++        // Diffluence start - F1
++        if (DIFFLUENCE_FAST) {
++            for (java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row : this.diffluenceRows.values()) {
++                row.values().forEach(WaypointTransmitter.Connection::disconnect);
++            }
++            this.diffluenceRows.clear();
++            this.diffluenceCols.clear();
++            return;
++        }
++        // Diffluence end - F1
+         this.connections.values().forEach(WaypointTransmitter.Connection::disconnect);
+         this.connections.clear();
+     }
+@@ -136,10 +311,11 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         if (player != waypoint) {
+             if (isLocatorBarEnabledFor(player)) {
+                 waypoint.makeWaypointConnectionWith(player).ifPresentOrElse(connection -> {
++                    if (DIFFLUENCE_FAST) this.cPut(player, waypoint, connection); else // Diffluence - F1
+                     this.connections.put(player, waypoint, connection);
+                     connection.connect();
+                 }, () -> {
+-                    WaypointTransmitter.Connection connection = this.connections.remove(player, waypoint);
++                    WaypointTransmitter.Connection connection = DIFFLUENCE_FAST ? this.cRemove(player, waypoint) : this.connections.remove(player, waypoint); // Diffluence - F1
+                     if (connection != null) {
+                         connection.disconnect();
+                     }
+@@ -156,9 +332,11 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+                 } else {
+                     waypoint.makeWaypointConnectionWith(player).ifPresentOrElse(newConnection -> {
+                         newConnection.connect();
++                        if (DIFFLUENCE_FAST) this.cPut(player, waypoint, newConnection); else // Diffluence - F1
+                         this.connections.put(player, waypoint, newConnection);
+                     }, () -> {
+                         connection.disconnect();
++                        if (DIFFLUENCE_FAST) this.cRemove(player, waypoint); else // Diffluence - F1
+                         this.connections.remove(player, waypoint);
+                     });
+                 }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 5522d2de3770961f4b295f2c3563c2945624d678..413fdc98b44824643e764eaa6ed8f245dab55d7c 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -5452,6 +5452,7 @@ public abstract class Entity
+         // Paper end - Block invalid positions and bounding box
+         if (this.position.x != x || this.position.y != y || this.position.z != z) {
+             this.position = new Vec3(x, y, z);
++            if (this instanceof ServerPlayer) diffluence.PlayerIndex.EPOCH++; // Diffluence - F1
+             int fx = Mth.floor(x);
+             int fy = Mth.floor(y);
+             int fz = Mth.floor(z);
+diff --git a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+index 9ba1e6220c73b41b99834e3c0381a88d53c1d92f..662942d4da213482b7271e70ce45f669ba7b2e3b 100644
+--- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
++++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+@@ -11,6 +11,16 @@ public class TargetingConditions {
+     private static final double MIN_VISIBILITY_DISTANCE_FOR_INVISIBLE_TARGET = 2.0;
+     private final boolean isCombat;
+     private double range = -1.0;
++
++    // Diffluence start - F1 the nearest-player index needs the eligibility bound
++    public double diffluenceRange() {
++        return this.range;
++    }
++
++    public boolean diffluenceTestInvisible() {
++        return this.testInvisible;
++    }
++    // Diffluence end - F1
+     private boolean checkLineOfSight = true;
+     private boolean testInvisible = true;
+     private TargetingConditions.@Nullable Selector selector;

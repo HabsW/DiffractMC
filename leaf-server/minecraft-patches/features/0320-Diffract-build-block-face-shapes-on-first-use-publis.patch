@@ -1,0 +1,151 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 01:32:59 +0100
+Subject: [PATCH] Diffract: build block face shapes on first use, publish shape
+ caches safely
+
+
+diff --git a/net/minecraft/world/level/block/state/BlockBehaviour.java b/net/minecraft/world/level/block/state/BlockBehaviour.java
+index 1c1b727a657429c576c36ff4b044178a82a23f1a..63908a581fb28a45f8598480b342a89a27dc782a 100644
+--- a/net/minecraft/world/level/block/state/BlockBehaviour.java
++++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
+@@ -500,7 +500,10 @@ public abstract class BlockBehaviour implements FeatureElement, net.caffeinemc.m
+             return block.hasLargeCollisionShape() || block.getBlock() instanceof net.minecraft.world.level.block.piston.MovingPistonBlock;
+         }
+ 
+-        private static void initCaches(final VoxelShape shape, final boolean neighbours) {
++        private static final boolean DIFFRACT_WARM_FACES = Boolean.getBoolean("diffract.warmShapeFaces"); // Diffract - face shapes are built on first use (-63 MB heap)
++
++        private static void initCaches(final VoxelShape shape, boolean neighbours) {
++            neighbours &= DIFFRACT_WARM_FACES; // Diffract
+             ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$isFullBlock();
+             ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$occludesFullBlock();
+             shape.toAabbs();
+diff --git a/net/minecraft/world/phys/shapes/VoxelShape.java b/net/minecraft/world/phys/shapes/VoxelShape.java
+index cbf479b7337a78b9980926b8ba984c4546bf9c3d..c4761fb16e5d4b40dc5013db3c09491f79ade018 100644
+--- a/net/minecraft/world/phys/shapes/VoxelShape.java
++++ b/net/minecraft/world/phys/shapes/VoxelShape.java
+@@ -135,6 +135,26 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+     }
+ 
+     private VoxelShape[] faceShapeClampedCache;
++    // Diffract start - lazy caches are filled from several threads (lighting, worldgen, ticking): publish them
++    // with release/acquire so a cached shape is always seen fully built (lets us skip warming every face at startup)
++    private static final java.lang.invoke.VarHandle DIFFRACT_SHAPE_ARRAY = java.lang.invoke.MethodHandles.arrayElementVarHandle(VoxelShape[].class);
++    private static final java.lang.invoke.VarHandle DIFFRACT_TO_AABBS;
++    static {
++        try {
++            DIFFRACT_TO_AABBS = java.lang.invoke.MethodHandles.lookup().findVarHandle(VoxelShape.class, "cachedToAABBs", ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs.class);
++        } catch (final ReflectiveOperationException ex) {
++            throw new ExceptionInInitializerError(ex);
++        }
++    }
++
++    private static ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs diffractToAabbs(final VoxelShape shape) {
++        return (ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs) DIFFRACT_TO_AABBS.getAcquire(shape);
++    }
++
++    private static void diffractSetToAabbs(final VoxelShape shape, final ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs value) {
++        DIFFRACT_TO_AABBS.setRelease(shape, value);
++    }
++    // Diffract end
+ 
+     @Override
+     public final VoxelShape moonrise$getFaceShapeClamped(final Direction direction) {
+@@ -147,7 +167,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+ 
+         VoxelShape[] cache = this.faceShapeClampedCache;
+         if (cache != null) {
+-            final VoxelShape ret = cache[direction.ordinal()];
++            final VoxelShape ret = (VoxelShape) DIFFRACT_SHAPE_ARRAY.getAcquire(cache, direction.ordinal()); // Diffract
+             if (ret != null) {
+                 return ret;
+             }
+@@ -176,7 +196,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+             }
+         }
+ 
+-        cache[direction.ordinal()] = ret;
++        DIFFRACT_SHAPE_ARRAY.setRelease(cache, direction.ordinal(), ret); // Diffract
+ 
+         return ret;
+     }
+@@ -317,7 +337,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+         }
+ 
+         // cache result
+-        this.cachedToAABBs = new ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs(ret, false, 0.0, 0.0, 0.0);
++        diffractSetToAabbs((VoxelShape)(Object)this, new ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs(ret, false, 0.0, 0.0, 0.0)); // Diffract
+ 
+         return ret;
+     }
+@@ -580,9 +600,9 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+             offsetList(this.rootCoordinatesZ, this.offsetZ + dz)
+         );
+ 
+-        final ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs cachedToAABBs = this.cachedToAABBs;
++        final ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs cachedToAABBs = diffractToAabbs((VoxelShape)(Object)this); // Diffract
+         if (cachedToAABBs != null) {
+-            ((VoxelShape)(Object)ret).cachedToAABBs = ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs.offset(cachedToAABBs, dx, dy, dz);
++            diffractSetToAabbs((VoxelShape)(Object)ret, ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs.offset(cachedToAABBs, dx, dy, dz)); // Diffract
+         }
+ 
+         return ret;
+@@ -612,8 +632,8 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+             final VoxelShape ret = Shapes.create(singleAABB);
+ 
+             // forward AABB cache
+-            if (((VoxelShape)(Object)ret).cachedToAABBs == null) {
+-                ((VoxelShape)(Object)ret).cachedToAABBs = this.cachedToAABBs;
++            if (diffractToAabbs((VoxelShape)(Object)ret) == null) { // Diffract
++                diffractSetToAabbs((VoxelShape)(Object)ret, diffractToAabbs((VoxelShape)(Object)this)); // Diffract
+             }
+ 
+             return ret;
+@@ -651,8 +671,8 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+             final VoxelShape ret = tmp[0];
+ 
+             // forward AABB cache
+-            if (((VoxelShape)(Object)ret).cachedToAABBs == null) {
+-                ((VoxelShape)(Object)ret).cachedToAABBs = this.cachedToAABBs;
++            if (diffractToAabbs((VoxelShape)(Object)ret) == null) { // Diffract
++                diffractSetToAabbs((VoxelShape)(Object)ret, diffractToAabbs((VoxelShape)(Object)this)); // Diffract
+             }
+ 
+             return ret;
+@@ -695,7 +715,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+ 
+     public List<AABB> toAabbs() {
+         // Paper start - optimise collisions
+-        ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs cachedToAABBs = this.cachedToAABBs;
++        ca.spottedleaf.moonrise.patches.collisions.shape.CachedToAABBs cachedToAABBs = diffractToAabbs((VoxelShape)(Object)this); // Diffract
+         if (cachedToAABBs != null) {
+             if (!cachedToAABBs.isOffset()) {
+                 return cachedToAABBs.aabbs();
+@@ -704,7 +724,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+             // all we need to do is offset the cache
+             cachedToAABBs = cachedToAABBs.removeOffset();
+             // update cache
+-            this.cachedToAABBs = cachedToAABBs;
++            diffractSetToAabbs((VoxelShape)(Object)this, cachedToAABBs); // Diffract
+ 
+             return cachedToAABBs.aabbs();
+         }
+@@ -823,7 +843,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+     public VoxelShape getFaceShape(final Direction direction) {
+         if (!this.isEmpty() && this != Shapes.block()) {
+             if (this.faces != null) {
+-                VoxelShape face = this.faces[direction.ordinal()];
++                VoxelShape face = (VoxelShape) DIFFRACT_SHAPE_ARRAY.getAcquire(this.faces, direction.ordinal()); // Diffract
+                 if (face != null) {
+                     return face;
+                 }
+@@ -832,7 +852,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll
+             }
+ 
+             VoxelShape face = this.calculateFace(direction);
+-            this.faces[direction.ordinal()] = face;
++            DIFFRACT_SHAPE_ARRAY.setRelease(this.faces, direction.ordinal(), face); // Diffract
+             return face;
+         } else {
+             return this;

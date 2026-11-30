@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 07:48:03 +0100
+Subject: [PATCH] F8: skip empty inside-block flushes, cache grass/mycelium
+ base lookup
+
+
+diff --git a/net/minecraft/core/MappedRegistry.java b/net/minecraft/core/MappedRegistry.java
+index 6405c8c92795232fd2ac3a4d7e2fb5e460c18d02..dfdbb36600d235d53e7a81eb57a37341d04d5930 100644
+--- a/net/minecraft/core/MappedRegistry.java
++++ b/net/minecraft/core/MappedRegistry.java
+@@ -294,6 +294,12 @@ public class MappedRegistry<T> implements WritableRegistry<T> {
+         return Objects.requireNonNull(this.componentLookup, "Registry not frozen yet");
+     }
+ 
++    // Diffluence start - F8: frozen is permanent and register() refuses writes once frozen
++    public boolean diffluenceFrozen() {
++        return this.frozen;
++    }
++    // Diffluence end - F8
++
+     @Override
+     public Registry<T> freeze() {
+         if (this.frozen) {

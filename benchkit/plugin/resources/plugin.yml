@@ -1,0 +1,5 @@
+name: DiffluenceBench
+version: '1.0'
+main: diffluence.benchplugin.BenchPlugin
+api-version: '26.3'
+description: Portable busy-server benchmark (tick timing, JFR window, busy-town fixture, bot placement)

@@ -1,0 +1,75 @@
+# Editions
+
+`diffract.yml` is created on first start:
+
+```
+edition: auto
+```
+
+`auto` picks **low** on 4 or fewer CPU threads and **high** otherwise. `-Ddiffract.edition=low|high` overrides
+the file.
+
+## Both editions
+
+Compared to Leaf as shipped:
+
+- On: Leaf's DAB (mobs far from players run their AI less often), biome cache, fewer useless entity packets,
+  optimized powered rails, cactus survival check before growth, skipping inactive entities in `/execute`.
+- Block face shapes are built when they're first used instead of at start (live heap after start 167 MB
+  instead of 237 MB in one test). `-Ddiffract.warmShapeFaces=true` builds them at start like Paper.
+- Locator Bar: moved players and mobs are collected and their waypoints updated once per tick, after the
+  network phase, instead of on every position change. The arrows a client sees are the same, at most one tick
+  later. `-Ddiffract.deferWaypoints=false` turns it off.
+- Spawn cost lookups skip mob types that no biome gives a spawn cost.
+- An empty server pauses after 60 seconds (`pause-when-empty-seconds` in `server.properties`, vanilla's
+  default; Paper sets -1).
+- bStats is off by default. There is no update check over the network; `/version` links to the releases page.
+- Off: sleeping block entities (hoppers moved 4.6 times as many items), spawn throttling (far fewer
+  axolotls), Leaf's mob-spawning, no-action-time and waypoint options (outside Paper's range in one run each,
+  not cleared yet) and reusing the random-tick position (marked experimental by Leaf).
+
+## low
+
+- One tick thread, as in Paper and Leaf.
+- Leaf's async pathfinding, async entity tracker and async mob spawning use the spare cores.
+- Leaf's entity activation, random tick and mob despawn optimizations are on. Each passed the redstone test
+  and the natural-world test on its own and together with the others.
+
+## high
+
+The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
+
+- Everything that ticks (block ticks, fluids, crops, spawning, mobs, block entities) is grouped into islands:
+  areas at least 128 blocks apart. Islands of all worlds tick at the same time on separate cores; inside an
+  island everything runs in vanilla order.
+- A busy island is split into a checkerboard of 32 or 64 block areas that tick in parallel, one colour at a
+  time. Natural spawning in such an island searches for spawn spots on several cores but spawns the mobs in
+  Paper's order, because nearby chunks share the mob cap.
+- Anything that reaches further (teleports, portals, command blocks, chunk loads, plugin listeners) pauses
+  the other islands and runs alone.
+- The Locator Bar's per-player pass runs on the helper threads.
+- Leaf's helpers that assume one tick thread are off while islands run: async pathfinding, async tracker,
+  async mob spawning, biome cache, and Leaf's entity activation, random tick and despawn optimizations.
+
+Differences from Paper in the high edition:
+
+- Things happening at far-apart places in the same tick can happen in a different order.
+- Mobs spawned during a tick start ticking the next tick.
+- Mob caps are counted once at the start of the tick.
+- Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
+  thread.
+
+Plugins work without changes. Their event listeners run while the other islands are paused. Plugins marked
+`folia-supported: true` or `difflux-island-safe: true` in `plugin.yml` run in parallel.
+
+## Tests
+
+Before a build is called done:
+
+- Redstone, hoppers, pistons, observers and water at six sites, 2,822 ticks, 217 counters vs Paper: only the
+  number of loose items differs, and it differs between Paper runs too.
+- Mob farm and spawner farms on a superflat world, natural spawns at the farm vs Paper (Paper: 222-244).
+- A natural world with players, 3,600 ticks, three runs: every counter with 100+ events (spawns and despawns
+  per mob type, crop growth, chunk loads, hopper moves) within 15% of Paper's range over six runs.
+- Live memory after full GCs over 10+ minutes of exploring players: grows like Paper's.
+- 30 minutes with 100 players (high) and with 10 players on 2 cores (low): no errors.

@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:36:59 +0100
+Subject: [PATCH] Split natural spawning: parallel dry pass, serial commit in
+ list order
+
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 90f1259e94bd5a2b7546470813ac6abcf10ce5d0..32943d8bf6f6e75fde018f763347d1488980c9c2 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -795,6 +795,20 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         return plan;
+     }
+ 
++    // Diffract start - see NaturalSpawner.diffractDryRun
++    /** Parallel part: read only, any thread. */
++    public int diffractSpawnDry(final LevelChunk chunk, final DiffluxChunkPlan plan, final long tickSeed) {
++        if (plan.spawningCategories.isEmpty() || !this.level.getWorldBorder().isWithinBounds(chunk.getPos())) return 0;
++        return NaturalSpawner.diffractDryRun(this.level, chunk, plan.spawningCategories, tickSeed);
++    }
++
++    /** Serial part, in list order. */
++    public void diffractTickSpawningChunk(final LevelChunk chunk, final DiffluxChunkPlan plan, final int mask, final long tickSeed) {
++        this.tickSpawningChunk(chunk);
++        if (mask != 0) NaturalSpawner.diffractReplay(this.level, chunk, plan.spawnCookie, plan.spawningCategories, mask, tickSeed);
++    }
++    // Diffract end
++
+     public void diffluxTickSpawningChunk(final LevelChunk chunk, final DiffluxChunkPlan plan) {
+         this.tickSpawningChunk(chunk, plan.spawningCategories, plan.spawnCookie);
+     }
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index a7643d367e1a5c65b49932fbb7f9b8257610c039..e4ea9f17890abbbc0ff8fe418badd2fe3930281d 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -206,6 +206,92 @@ public final class NaturalSpawner {
+         return spawningCategories;
+     }
+ 
++    // Diffract start - natural spawning split into a parallel read-only dry pass and a serial commit in list order.
++    // The dry pass runs every attempt with a per (chunk, category) seeded random until an attempt would create a mob; the
++    // serial pass repeats exactly those attempts (same seeds) with the live mob caps. Everything else is skipped, so the
++    // chunks that Paper would serve first still get the free mob-cap slots.
++    private static final RuntimeException DIFFRACT_SPAWN_FOUND = new RuntimeException(null, null, false, false) {};
++
++    private static long diffractMix(final long a, final long b, final long c) {
++        long z = a + b * 0x9E3779B97F4A7C15L + c * 0xC2B2AE3D27D4EB4FL;
++        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
++        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
++        return z ^ (z >>> 31);
++    }
++
++    /** Per-player mob cap: room for this category around the chunk (as in spawnForChunk), or 0 if none. */
++    private static int diffractRoom(final ServerLevel level, final LevelChunk chunk, final MobCategory mobCategory) {
++        int limit = mobCategory.getMaxInstancesPerChunk();
++        final org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
++        if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
++            limit = level.getWorld().getSpawnLimit(spawnCategory);
++        }
++        int minDiff = Integer.MAX_VALUE;
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
++            level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        if (inRange != null) {
++            final net.minecraft.server.level.ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++            for (int k = 0, len = inRange.size(); k < len; k++) {
++                minDiff = Math.min(limit - level.getChunkSource().chunkMap.getMobCountNear(backingSet[k], mobCategory), minDiff);
++                if (minDiff <= 0) return 0; // no room: later players only lower it
++            }
++        }
++        return minDiff == Integer.MAX_VALUE ? 0 : minDiff;
++    }
++
++    /** True if the split is equivalent to spawnForChunk with the current settings. */
++    public static boolean diffractCanSplit(final ServerLevel level) {
++        return level.paperConfig().entities.spawning.perPlayerMobSpawns
++            && !org.dreeam.leaf.config.modules.opt.ThrottleNaturalMobSpawning.enabled
++            && !level.paperConfig().entities.spawning.spawningThrottle.failedAttemptsThreshold.enabled()
++            && com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent.getHandlerList().getRegisteredListeners().length == 0;
++    }
++
++    /** Read-only. Returns a bit mask (category ordinals) of the attempts that reached a spawn. */
++    public static int diffractDryRun(final ServerLevel level, final LevelChunk chunk, final List<MobCategory> spawningCategories, final long tickSeed) {
++        int mask = 0;
++        final ChunkGenerator generator = level.getChunkSource().getGenerator();
++        for (final MobCategory mobCategory : spawningCategories) {
++            final int room = diffractRoom(level, chunk, mobCategory);
++            if (room <= 0) continue;
++            difflux.IslandRandom.beginOverride(diffractMix(tickSeed, chunk.coordinateKey, mobCategory.ordinal()));
++            try {
++                spawnCategoryForChunk(mobCategory, level, chunk, (type, lvl, pos, ch) -> { throw DIFFRACT_SPAWN_FOUND; }, (mob, ch) -> {}, room, null, generator);
++                chunk.failedSpawnAttempts[mobCategory.ordinal()]++;
++            } catch (final RuntimeException found) {
++                if (found != DIFFRACT_SPAWN_FOUND) throw found;
++                mask |= 1 << mobCategory.ordinal();
++            } finally {
++                difflux.IslandRandom.endOverride();
++            }
++        }
++        return mask;
++    }
++
++    /** Serial, list order: repeats the attempts found by the dry pass with the same seeds and the live caps. */
++    public static void diffractReplay(
++        final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final List<MobCategory> spawningCategories, final int mask, final long tickSeed
++    ) {
++        final ChunkGenerator generator = level.getChunkSource().getGenerator();
++        for (final MobCategory mobCategory : spawningCategories) {
++            if ((mask & (1 << mobCategory.ordinal())) == 0) continue;
++            final int room = diffractRoom(level, chunk, mobCategory);
++            if (room <= 0) continue;
++            difflux.IslandRandom.beginOverride(diffractMix(tickSeed, chunk.coordinateKey, mobCategory.ordinal()));
++            try {
++                final int spawnCount = spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn, room, level.getChunkSource().chunkMap::updatePlayerMobTypeMap, generator);
++                if (spawnCount == 0) {
++                    chunk.failedSpawnAttempts[mobCategory.ordinal()]++;
++                } else {
++                    chunk.failedSpawnAttempts[mobCategory.ordinal()] = 0;
++                }
++            } finally {
++                difflux.IslandRandom.endOverride();
++            }
++        }
++    }
++    // Diffract end
++
+     public static void spawnForChunk(
+         final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final List<MobCategory> spawningCategories
+     ) {

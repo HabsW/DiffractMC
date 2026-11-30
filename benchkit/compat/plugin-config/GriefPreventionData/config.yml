@@ -1,0 +1,4 @@
+# Bench overlay (identical for stock and Diffluence): all bots connect from 127.0.0.1, and GriefPrevention's
+# default alt-account limit (3 per IP) would kick 97 of them. Every other option keeps the plugin default.
+GriefPrevention:
+  MaxPlayersPerIpAddress: 1000

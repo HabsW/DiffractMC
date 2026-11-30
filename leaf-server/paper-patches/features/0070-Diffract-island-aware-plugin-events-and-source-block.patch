@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 01:44:56 +0100
+Subject: [PATCH] Diffract: island-aware plugin events and source-block
+ override
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 877a03efd60d6d63c36497af3a3d7ed951309108..68c09828181c5eac5394f8bcdaa12a111579c57e 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -44,6 +44,14 @@ class PaperEventManager {
+             throw new IllegalStateException(event.getEventName() + " may only be triggered synchronously.");
+         }
+ 
++        // Difflux start - plugin listeners run with every other island stopped, so they see the world as on Paper
++        if (listeners.length > 0 && difflux.Islands.mustStop()
++            && (difflux.Islands.mustStopChecker() || !difflux.PluginSafety.allIslandSafe(listeners))) { // island-safe plugins run inline (not inside a checkerboard sub-phase)
++            difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
++            return;
++        }
++        // Difflux end
++
+         for (RegisteredListener registration : listeners) {
+             if (!registration.getPlugin().isEnabled()) {
+                 continue;
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index 03bc71692d64e6db8b2448aeed5fd43c611127c9..9c76ea4c47c50ce6d5a1df079abab4ad7e66b712 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -312,58 +312,47 @@ public final class CraftServer implements Server {
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, io.papermc.paper.math.Position position) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), position.blockX() >> 4, position.blockZ() >> 4
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), position.blockX() >> 4, position.blockZ() >> 4); // Difflux - island ownership
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, io.papermc.paper.math.Position position, int squareRadiusChunks) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), position.blockX() >> 4, position.blockZ() >> 4, squareRadiusChunks
+-        );
++        final int cx = position.blockX() >> 4, cz = position.blockZ() >> 4;
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), cx - squareRadiusChunks, cz - squareRadiusChunks, cx + squareRadiusChunks, cz + squareRadiusChunks); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(Location location) {
+-        World world = location.getWorld();
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), location.getBlockX() >> 4, location.getBlockZ() >> 4
+-        );
++        return difflux.Islands.owns(((CraftWorld) location.getWorld()).getHandle(), location.getBlockX() >> 4, location.getBlockZ() >> 4); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(Location location, int squareRadiusChunks) {
+-        World world = location.getWorld();
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), location.getBlockX() >> 4, location.getBlockZ() >> 4, squareRadiusChunks
+-        );
++        final int cx = location.getBlockX() >> 4, cz = location.getBlockZ() >> 4;
++        return difflux.Islands.owns(((CraftWorld) location.getWorld()).getHandle(), cx - squareRadiusChunks, cz - squareRadiusChunks, cx + squareRadiusChunks, cz + squareRadiusChunks); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), chunkX, chunkZ
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), chunkX, chunkZ); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ, int squareRadiusChunks) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), chunkX, chunkZ, squareRadiusChunks
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), chunkX - squareRadiusChunks, chunkZ - squareRadiusChunks, chunkX + squareRadiusChunks, chunkZ + squareRadiusChunks); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), minChunkX, minChunkZ, maxChunkX, maxChunkZ
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), minChunkX, minChunkZ, maxChunkX, maxChunkZ); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(Entity entity) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(((org.bukkit.craftbukkit.entity.CraftEntity) entity).getHandleRaw());
++        final net.minecraft.world.entity.Entity handle = ((org.bukkit.craftbukkit.entity.CraftEntity) entity).getHandleRaw();
++        return handle.level() instanceof net.minecraft.server.level.ServerLevel level
++            ? difflux.Islands.owns(level, handle.getBlockX() >> 4, handle.getBlockZ() >> 4) // Difflux
++            : ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(handle);
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
+index 3207da45f769e3f6327045351b957a930de73469..21c48432d37c300f465a3107bf0a23d61be428be 100644
+--- a/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
++++ b/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
+@@ -952,10 +952,20 @@ public class CraftEventFactory {
+     }
+ 
+     public static BlockPos sourceBlockOverride = null; // SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPos up to five methods deep.
++    // Difflux start - per thread on island threads
++    public static BlockPos sourceBlockOverride() {
++        return getSourceBlockOverrideRT(); // Diffract - one implementation for island and world threads
++    }
++
++    public static void sourceBlockOverride(final BlockPos pos) {
++        setSourceBlockOverrideRT(pos); // Diffract
++    }
++    // Difflux end
+ 
+     // Leaf start - SparklyPaper - parallel world ticking
+     // refer to original field in case plugins attempt to modify it
+     public static BlockPos getSourceBlockOverrideRT() {
++        if (Thread.currentThread() instanceof difflux.IslandThread island) return island.sourceBlockOverride; // Diffract - island threads
+         if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) { // Leaf - Per world thread event context
+             return thread.sourceBlockOverride;
+         }
+@@ -964,6 +974,10 @@ public class CraftEventFactory {
+ 
+     // update original field in case plugins attempt to access it
+     public static void setSourceBlockOverrideRT(BlockPos value) {
++        if (Thread.currentThread() instanceof difflux.IslandThread island) { // Diffract - island threads
++            island.sourceBlockOverride = value;
++            return;
++        }
+         if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread thread) { // Leaf - Per world thread event context
+             thread.sourceBlockOverride = value;
+             return;

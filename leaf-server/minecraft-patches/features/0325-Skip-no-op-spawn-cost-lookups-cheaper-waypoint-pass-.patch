@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:36:59 +0100
+Subject: [PATCH] Skip no-op spawn cost lookups, cheaper waypoint pass,
+ parallel chunk collection
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 4f48afaeef4315468ab72c92882c453fd618db16..e147b76ae584d66522b10132f2bff9e2151debbb 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -763,6 +763,18 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         final int size = tickingChunks.size();
+ 
+         Objects.checkFromToIndex(0, size, raw.length);
++        // Diffract start - the per-chunk test only reads state; run it on the helper threads
++        if (difflux.Islands.ENABLED && size >= 1024) {
++            final boolean[] near = new boolean[size];
++            difflux.Islands.helperFor(size, 256, (from, to) -> {
++                for (int i = from; i < to; ++i) near[i] = this.isChunkNearPlayer((ChunkMap)(Object)this, raw[i].getPos(), raw[i]);
++            });
++            for (int i = 0; i < size; ++i) {
++                if (near[i]) output.add(raw[i]);
++            }
++            return;
++        }
++        // Diffract end
+         for (int i = 0; i < size; ++i) {
+             final LevelChunk levelChunk = raw[i];
+ 
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index fce332446f614f91c06cdc0b9f81d8554f97f342..99bbe1e4ca28b87871fbb4b52cdbd6d334a1480f 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -164,21 +164,28 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
+         int n = 0;
+         if (row != null) {
+-            if (this.diffluenceScratchW.length < row.size()) {
+-                this.diffluenceScratchW = new WaypointTransmitter[Math.max(row.size(), this.diffluenceScratchW.length * 2)];
++            final int size = row.size();
++            if (this.diffluenceScratchW.length < size) {
++                this.diffluenceScratchW = new WaypointTransmitter[Math.max(size, this.diffluenceScratchW.length * 2)];
+             }
+-            for (WaypointTransmitter w : row.keySet()) {
+-                this.diffluenceScratchW[n++] = w;
++            if (this.diffluenceScratchC.length < size) {
++                this.diffluenceScratchC = new WaypointTransmitter.Connection[Math.max(size, this.diffluenceScratchC.length * 2)];
++                this.diffluenceScratchP = new ServerPlayer[this.diffluenceScratchC.length];
++            }
++            for (Map.Entry<WaypointTransmitter, WaypointTransmitter.Connection> e : row.entrySet()) { // Diffract - values from the snapshot, no lookup per pair
++                this.diffluenceScratchW[n] = e.getKey();
++                this.diffluenceScratchC[n++] = e.getValue();
+             }
+         }
+         final WaypointTransmitter[] snap = this.diffluenceScratchW;
++        final WaypointTransmitter.Connection[] snapC = this.diffluenceScratchC;
+         for (int i = 0; i < n; ++i) {
+             final WaypointTransmitter waypoint = snap[i];
++            final WaypointTransmitter.Connection connection = snapC[i];
+             snap[i] = null;
+-            final WaypointTransmitter.Connection connection = this.cGet(player, waypoint);
+-            if (connection != null) {
+-                this.updateConnection(player, waypoint, connection);
+-            }
++            snapC[i] = null;
++            // each iteration only writes its own (receiver, waypoint) pair, so the snapshotted value is the live value
++            this.updateConnection(player, waypoint, connection);
+         }
+         final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> rowAfter = this.diffluenceRows.get(player);
+         // F4: a receiver's row never contains itself and only holds tracked waypoints
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index a22933d79cc45a10f3cf924576c8e4a1a3167b78..a7643d367e1a5c65b49932fbb7f9b8257610c039 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -98,8 +98,8 @@ public final class NaturalSpawner {
+                     // Paper end - Only count natural spawns
+                     BlockPos pos = entity.blockPosition();
+                     chunkGetter.query(ChunkPos.pack(pos), chunk -> {
+-                        MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
+-                        MobSpawnSettings.MobSpawnCost mobSpawnCost = naturalMobSpawns.getMobSpawnCost(entity.getType());
++                        MobSpawnSettings.MobSpawnCost mobSpawnCost = MobSpawnSettings.diffractMayHaveSpawnCost(entity.getType()) // Diffract - skip the biome lookup when no settings can hold a cost for this type
++                            ? level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos).getMobSpawnCost(entity.getType()) : null;
+                         if (mobSpawnCost != null) {
+                             spawnPotential.addCharge(entity.blockPosition(), mobSpawnCost.charge());
+                         }
+@@ -904,8 +904,8 @@ public final class NaturalSpawner {
+         private synchronized boolean canSpawn(final EntityType<?> type, final Level level, final BlockPos testPos, final ChunkAccess chunk) { // Difflux - islands spawn concurrently
+             this.lastCheckedPos = testPos;
+             this.lastCheckedType = type;
+-            MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, testPos);
+-            MobSpawnSettings.MobSpawnCost mobSpawnCost = naturalMobSpawns.getMobSpawnCost(type);
++            MobSpawnSettings.MobSpawnCost mobSpawnCost = MobSpawnSettings.diffractMayHaveSpawnCost(type) // Diffract
++                ? level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, testPos).getMobSpawnCost(type) : null;
+             if (mobSpawnCost == null) {
+                 this.lastCharge = 0.0;
+                 return true;
+@@ -924,8 +924,8 @@ public final class NaturalSpawner {
+             if (pos.equals(this.lastCheckedPos) && type == this.lastCheckedType) {
+                 charge = this.lastCharge;
+             } else {
+-                MobSpawnSettings naturalMobSpawns = mob.level().environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
+-                MobSpawnSettings.MobSpawnCost mobSpawnCost = naturalMobSpawns.getMobSpawnCost(type);
++                MobSpawnSettings.MobSpawnCost mobSpawnCost = MobSpawnSettings.diffractMayHaveSpawnCost(type) // Diffract
++                    ? mob.level().environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos).getMobSpawnCost(type) : null;
+                 if (mobSpawnCost != null) {
+                     charge = mobSpawnCost.charge();
+                 } else {
+diff --git a/net/minecraft/world/level/biome/MobSpawnSettings.java b/net/minecraft/world/level/biome/MobSpawnSettings.java
+index f697d10f00c430e04bc974055977dfd3d9b3a043..b56e8a1ac73e5571ca2c4af14707bcc69e0776eb 100644
+--- a/net/minecraft/world/level/biome/MobSpawnSettings.java
++++ b/net/minecraft/world/level/biome/MobSpawnSettings.java
+@@ -26,6 +26,8 @@ import org.slf4j.Logger;
+ 
+ public class MobSpawnSettings {
+     private static final Logger LOGGER = LogUtils.getLogger();
++    // Diffract - must stay above EMPTY/NO_SPAWNS: the constructor uses it during static init
++    private static final java.util.Set<EntityType<?>> DIFFRACT_COST_TYPES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+     public static final float DEFAULT_CREATURE_WORLD_GEN_SPAWN_PROBABILITY = 0.1F;
+     public static final WeightedList<MobSpawnSettings.SpawnerData> EMPTY_MOB_LIST = WeightedList.of();
+     public static final MobSpawnSettings EMPTY = new MobSpawnSettings.Builder().build();
+@@ -62,8 +64,16 @@ public class MobSpawnSettings {
+     ) {
+         this.spawnsByCategory = com.google.common.collect.Maps.immutableEnumMap(spawnsByCategory); // Leaf - optimize mob spawning
+         this.mobSpawnCosts = ImmutableMap.copyOf(mobSpawnCosts);
++        DIFFRACT_COST_TYPES.addAll(this.mobSpawnCosts.keySet());
+     }
+ 
++    // Diffract start - every settings object is built by the constructor above, so a type missing here has no spawn cost in any biome or dimension
++
++    public static boolean diffractMayHaveSpawnCost(final EntityType<?> type) {
++        return DIFFRACT_COST_TYPES.contains(type);
++    }
++    // Diffract end
++
+     public WeightedList<MobSpawnSettings.SpawnerData> getMobsToSpawn(final MobCategory category) {
+         return this.spawnsByCategory.getOrDefault(category, EMPTY_MOB_LIST);
+     }
+diff --git a/net/minecraft/world/waypoints/WaypointTransmitter.java b/net/minecraft/world/waypoints/WaypointTransmitter.java
+index a249f2ea782dd82c6ddd5fcf22da2a3bb56e9d8b..2213fbb3386e733163b2a6e21f3ad8de18e904d1 100644
+--- a/net/minecraft/world/waypoints/WaypointTransmitter.java
++++ b/net/minecraft/world/waypoints/WaypointTransmitter.java
+@@ -94,9 +94,10 @@ public interface WaypointTransmitter extends Waypoint {
+ 
+         @Override
+         public boolean isBroken() {
+-            return WaypointTransmitter.doesSourceIgnoreReceiver(this.source, this.receiver)
++            // Diffract - cheapest test first (all three are side-effect free)
++            return !WaypointTransmitter.isReallyFar(this.source, this.receiver)
+                 || WaypointTransmitter.isChunkVisible(this.source.chunkPosition(), this.receiver)
+-                || !WaypointTransmitter.isReallyFar(this.source, this.receiver);
++                || WaypointTransmitter.doesSourceIgnoreReceiver(this.source, this.receiver);
+         }
+ 
+         @Override

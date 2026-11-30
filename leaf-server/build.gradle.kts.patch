@@ -1,0 +1,263 @@
+--- a/paper-server/build.gradle.kts
++++ b/paper-server/build.gradle.kts
+@@ -8,34 +_,52 @@
+     `maven-publish`
+     idea
+     id("io.papermc.paperweight.core")
+-    id("io.papermc.paperweight.paper-checkstyle")
++    //id("io.papermc.paperweight.paper-checkstyle") // Leaf - Disable Paper checkstyle
+     id("io.papermc.fill.gradle") version "1.0.14"
+ }
+ 
+ val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
++val leafMavenPublicUrl = "https://maven.leafmc.one/snapshots/" // Leaf - project setup - Add publish repo
+ 
+ dependencies {
+     mache("io.papermc:mache:26.3+build.2")
+-    paperclip("io.papermc:paperclip:3.0.4")
++    paperclip("io.papermc:paperclip:3.0.4") // Diffract - standard paperclip: starts on the first try, no auto-updater
+ }
+ 
+ paperweight {
+     minecraftVersion = providers.gradleProperty("mcVersion")
+     gitFilePatches = false
+ 
++    // Leaf start - project setup
++    val leaf = forks.register("leaf") {
++        upstream.patchDir("paperServer") {
++            upstreamPath = "paper-server"
++            excludes = setOf("src/minecraft", "patches", "build.gradle.kts")
++            patchesDir = rootDirectory.dir("leaf-server/paper-patches")
++            outputDir = rootDirectory.dir("paper-server")
++        }
++    }
++
++    activeFork = leaf
++    // Leaf end - project setup
++
+     updatingMinecraft {
+         //oldPaperCommit = "e5fe71723e2ffde7cc9fafc085ac3bb73e63175e"
+     }
+ }
+ 
++// Leaf - Disable Paper checkstyle
++/*
+ paperCheckstyle {
+     directoriesToSkipFile = layout.projectDirectory.file(".checkstyle/ignored_directories.txt")
+ }
++ */
+ 
+ tasks.generateDevelopmentBundle {
+     libraryRepositories.addAll(
+         "https://repo.maven.apache.org/maven2/",
+         paperMavenPublicUrl,
++        leafMavenPublicUrl // Leaf - project setup - Add publish repo
+     )
+ }
+ 
+@@ -91,7 +_,22 @@
+     }
+ }
+ 
+-val log4jPlugins = sourceSets.create("log4jPlugins")
++// Leaf start - project setup
++sourceSets {
++    main {
++        java { srcDir("../paper-server/src/main/java") }
++        resources { srcDir("../paper-server/src/main/resources") }
++    }
++    test {
++        java { srcDir("../paper-server/src/test/java") }
++        resources { srcDir("../paper-server/src/test/resources") }
++    }
++}
++
++val log4jPlugins = sourceSets.create("log4jPlugins") {
++    java { srcDir("../paper-server/src/log4jPlugins/java") }
++}
++// Leaf end - project setup
+ configurations.named(log4jPlugins.compileClasspathConfigurationName) {
+     extendsFrom(configurations.compileClasspath.get())
+ }
+@@ -114,7 +_,17 @@
+ }
+ 
+ dependencies {
+-    implementation(project(":paper-api"))
++    implementation(project(":leaf-api")) // Leaf - project setup
++
++    // Leaf start - Libraries
++    implementation("com.github.thatsmusic99:ConfigurationMaster-API:v2.0.0-rc.3") { // Leaf config
++        exclude(group = "org.yaml", module = "snakeyaml")
++    }
++    implementation("com.github.luben:zstd-jni:1.5.7-9") // Luminol - Buffered Linear
++    implementation("net.openhft:zero-allocation-hashing:2026.0") // Luminol - Buffered Linear
++    implementation("com.github.ben-manes.caffeine:caffeine:3.2.4")
++    // Leaf end - Libraries
++
+     implementation(platform("ca.spottedleaf.leafpile:bom:1.3.3"))
+     implementation("ca.spottedleaf.leafpile:common")
+     implementation("ca.spottedleaf.leafpile:concurrentutil")
+@@ -135,14 +_,20 @@
+     runtimeOnly(log4jPlugins.output)
+     alsoShade(log4jPlugins.output)
+ 
+-    implementation("com.velocitypowered:velocity-native:4.1.0") {
++    implementation("com.velocitypowered:velocity-native:4.3.2-20261103.192818-3") { // Leaf - Bump Dependencies
+         isTransitive = false
+     }
+-    implementation("io.netty:netty-codec-haproxy:4.2.16.Final") // Add support for proxy protocol
++    implementation("io.netty:netty-codec-haproxy:4.2.17.Final") // Add support for proxy protocol
+     implementation("org.apache.logging.log4j:log4j-iostreams:2.26.0")
+-    implementation("org.ow2.asm:asm-commons:9.9.1")
++    implementation("org.ow2.asm:asm-commons:9.10.1") // Leaf - Bump Dependencies
+     implementation("org.spongepowered:configurate-yaml:4.2.0")
+ 
++    // Purpur start
++    implementation("org.mozilla:rhino-runtime:1.7.15.1")
++    implementation("org.mozilla:rhino-engine:1.7.15.1")
++    implementation("dev.omega24:upnp4j:1.0")
++    // Purpur end
++
+     // Deps that were previously in the API but have now been moved here for backwards compat, eventually to be removed
+     runtimeOnly("commons-lang:commons-lang:2.6")
+     runtimeOnly("org.xerial:sqlite-jdbc:3.49.1.0")
+@@ -153,40 +_,57 @@
+     }
+ 
+     testImplementation("io.github.classgraph:classgraph:4.8.184") // For mob goal test
+-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
+-    testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
+-    testImplementation("org.junit.platform:junit-platform-suite-engine:6.0.3")
+-    testImplementation("org.hamcrest:hamcrest:2.2")
+-    testImplementation("org.mockito:mockito-core:5.22.0")
+-    mockitoAgent("org.mockito:mockito-core:5.22.0") { isTransitive = false } // Configure mockito agent that is needed in newer java versions
+-    testImplementation("org.ow2.asm:asm-tree:9.9.1")
++    // Leaf start - Bump Dependencies
++    testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.0")
++    testImplementation("org.junit.jupiter:junit-jupiter:6.1.0")
++    testImplementation("org.junit.platform:junit-platform-suite-engine:6.1.0")
++    testImplementation("org.hamcrest:hamcrest:3.0")
++    testImplementation("org.mockito:mockito-core:5.23.0")
++    mockitoAgent("org.mockito:mockito-core:5.23.0") { isTransitive = false } // Configure mockito agent that is needed in newer java versions
++    testImplementation("org.ow2.asm:asm-tree:9.10.1")
++    // Leaf end - Bump Dependencies
+     testImplementation("org.junit-pioneer:junit-pioneer:2.3.0") // CartesianTest
+ 
++    // Leaf start - Bump Dependencies
+     // Spark
+-    implementation("me.lucko:spark-api:0.1-20240720.200737-2")
+-    implementation("me.lucko:spark-paper:1.10.191")
+-}
++    implementation("me.lucko:spark-api:0.1-dev-284ead8-20260826.125727-1")
++    implementation("me.lucko:spark-paper:1.10-dev-284ead8-20260826.125812-1")
++
++    implementation("io.netty:netty-all:4.2.17.Final")
++    // Leaf end - Bump Dependencies
++}
++
++// Gale start - hide irrelevant compilation warnings
++tasks.withType<JavaCompile> {
++    val compilerArgs = options.compilerArgs
++    compilerArgs.add("-Xlint:-module")
++    compilerArgs.add("-Xlint:-removal")
++    compilerArgs.add("-Xlint:-dep-ann")
++    compilerArgs.add("--add-modules=jdk.incubator.vector") // Gale - Pufferfish - SIMD support
++    compilerArgs.addAll(listOf("-Xmaxerrs", "513317")) // Leaf - Increase compiling error count limit
++}
++// Gale end - hide irrelevant compilation warnings
+ 
+ tasks.jar {
+     manifest {
+         val git = Git(rootProject.layout.projectDirectory.path)
+         val mcVersion = rootProject.providers.gradleProperty("mcVersion").get()
+         val build = System.getenv("BUILD_NUMBER") ?: null
+-        val buildTime = providers.environmentVariable("BUILD_STARTED_AT").map(Instant::parse).orElse(Instant.EPOCH).get()
++        val buildTime = Instant.now() // Leaf - project setup - Always use current as build time
+         val gitHash = git.exec(providers, "rev-parse", "--short=7", "HEAD").get().trim()
+         val implementationVersion = "$mcVersion-${build ?: "DEV"}-$gitHash"
+         val date = git.exec(providers, "show", "-s", "--format=%ci", gitHash).get().trim()
+         val gitBranch = git.exec(providers, "rev-parse", "--abbrev-ref", "HEAD").get().trim()
+         attributes(
+             "Main-Class" to "org.bukkit.craftbukkit.Main",
+-            "Implementation-Title" to "Paper",
++            "Implementation-Title" to "Diffract", // Diffract
+             "Implementation-Version" to implementationVersion,
+             "Implementation-Vendor" to date,
+-            "Specification-Title" to "Paper",
++            "Specification-Title" to "Diffract", // Diffract
+             "Specification-Version" to project.version,
+-            "Specification-Vendor" to "Paper Team",
+-            "Brand-Id" to "papermc:paper",
+-            "Brand-Name" to "Paper",
++            "Specification-Vendor" to "HabsW", // Diffract (based on Leaf by Winds Studio)
++            "Brand-Id" to "habsw:diffract", // Diffract
++            "Brand-Name" to "Diffract", // Diffract
+             "Build-Number" to (build ?: ""),
+             "Build-Time" to buildTime.toString(),
+             "Git-Branch" to gitBranch,
+@@ -264,7 +_,7 @@
+     )
+ }
+ 
+-val generatedDir: java.nio.file.Path = layout.projectDirectory.dir("src/generated/java").asFile.toPath()
++val generatedDir: java.nio.file.Path = rootProject.layout.projectDirectory.dir("paper-server/src/generated/java").asFile.toPath() // Leaf - project setup
+ idea {
+     module {
+         generatedSourceDirs.add(generatedDir.toFile())
+@@ -316,6 +_,8 @@
+     val memoryGb = providers.gradleProperty("paper.runMemoryGb").getOrElse("2")
+     minHeapSize = "${memoryGb}G"
+     maxHeapSize = "${memoryGb}G"
++    jvmArgs("--enable-preview") // Gale - enable preview features for development runs
++    jvmArgs("--add-modules=jdk.incubator.vector") // Gale - Pufferfish - SIMD support
+ 
+     doFirst {
+         workingDir.mkdirs()
+@@ -356,9 +_,45 @@
+ 
+         downloads {
+             register("server:default") {
+-                file = tasks.createPaperclipJar.flatMap { it.outputZip }
++                file = tasks.createPaperclipJar.flatMap { it.outputZip } // Diffract
+                 nameResolver.set { project, _, version, build -> "$project-$version-$build.jar" }
+             }
+         }
+     }
+ }
++
++// Gale start - package license into jar
++tasks.register<Copy>("copyLicense") {
++    from(layout.projectDirectory.file("../paper-server/LICENSE.txt"))
++    into(layout.buildDirectory.dir("tmp/copiedlicense"))
++}
++
++tasks.processResources {
++    dependsOn("copyLicense")
++}
++
++sourceSets {
++    main {
++        resources {
++            srcDir(layout.buildDirectory.dir("tmp/copiedlicense"))
++        }
++    }
++}
++// Gale end - package license into jar
++
++
++// Leaf start - Leaf JUnit test suite
++tasks.register<Test>("runLeafTests") {
++    group = LifecycleBasePlugin.VERIFICATION_GROUP
++    include("**/LeafTestSuite.class")
++    workingDir = temporaryDir
++    useJUnitPlatform {
++        forkEvery = 1
++    }
++
++    // Configure mockito agent that is needed in newer java versions
++    val provider = objects.newInstance<MockitoAgentProvider>()
++    provider.fileCollection.from(mockitoAgent)
++    jvmArgumentProviders.add(provider)
++}
++// Leaf end - Leaf JUnit test suite

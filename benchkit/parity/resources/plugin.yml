@@ -1,0 +1,5 @@
+name: DiffluxParity
+version: 1.0
+main: difflux.parity.ParityPlugin
+api-version: '26.3'
+description: Counts gameplay outcomes (spawns, deaths, drops, hopper pickups, growth) for Paper vs Difflux farm parity.

@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:36:59 +0100
+Subject: [PATCH] Waypoint flush: receiver pass on helper threads, fewer checks
+ for unmoved receivers
+
+
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 99bbe1e4ca28b87871fbb4b52cdbd6d334a1480f..60f1bfa451c2b0f7e4c12e7538bc7ddf8b58fb3e 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -114,14 +114,22 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         }
+     }
+ 
+-    private void cUpdateWaypoint(final WaypointTransmitter waypoint) { this.cUpdateWaypoint(waypoint, 0); }
++    private void cUpdateWaypoint(final WaypointTransmitter waypoint) { this.cUpdateWaypoint(waypoint, 0, null); }
+ 
+     /** stamp != 0: skip receivers already handled as movers this flush (their own pass covered the pair). */
+-    private void cUpdateWaypoint(final WaypointTransmitter waypoint, final int stamp) {
++    private void cUpdateWaypoint(final WaypointTransmitter waypoint, final int stamp, final java.util.ArrayList<ServerPlayer> still) {
+         this.cVerify();
+         final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
+         int n = 0;
+-        if (col != null) {
++        if (still != null) { // Diffract - only receivers that did not move need this pass
++            if (col != null) {
++                for (int i = 0, m = still.size(); i < m; ++i) {
++                    final ServerPlayer receiver = still.get(i);
++                    final WaypointTransmitter.Connection connection = col.get(receiver);
++                    if (connection != null) this.updateConnection(receiver, waypoint, connection);
++                }
++            }
++        } else if (col != null) {
+             final int size = col.size();
+             if (this.diffluenceScratchP.length < size) {
+                 this.diffluenceScratchP = new ServerPlayer[Math.max(size, this.diffluenceScratchP.length * 2)];
+@@ -229,15 +237,62 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         if (!this.locatorBarEnabled) return;
+         final int stamp = ++this.diffractStamp;
+         for (final ServerPlayer player : receivers) player.diffractWaypointStamp = stamp;
+-        for (final ServerPlayer player : receivers) this.cUpdatePlayer(player); // pairs where the receiver moved
++        if (difflux.Islands.ENABLED && DIFFRACT_PARALLEL && receivers.size() >= 48 && difflux.Islands.HELPERS > 0) {
++            this.diffractUpdateReceiversParallel(receivers);
++        } else {
++            for (final ServerPlayer player : receivers) this.cUpdatePlayer(player); // pairs where the receiver moved
++        }
++        final java.util.ArrayList<ServerPlayer> still = new java.util.ArrayList<>(); // receivers that did not move: their pairs depend on the moved sources
++        for (final ServerPlayer player : this.players) if (player.diffractWaypointStamp != stamp) still.add(player);
+         for (final net.minecraft.world.entity.LivingEntity source : sources) {
+-            if (this.waypoints.contains((WaypointTransmitter) source)) this.cUpdateWaypoint((WaypointTransmitter) source, stamp); // pairs where only the source moved
++            if (this.waypoints.contains((WaypointTransmitter) source)) this.cUpdateWaypoint((WaypointTransmitter) source, stamp, still); // pairs where only the source moved
+         }
+     }
+     // Diffract end
++    private static final boolean DIFFRACT_PARALLEL = !"false".equals(System.getProperty("diffract.parallelWaypoints"));
++
++    /**
++     * The per-receiver pass on the helper threads. Each receiver's row is only read and only that receiver's connections and
++     * network channel are written, so receivers are independent; main waits inside helperFor. Anything that would change the
++     * connection table (a broken or missing connection) is left for the serial pass below.
++     */
++    private void diffractUpdateReceiversParallel(final java.util.ArrayList<ServerPlayer> receivers) {
++        // lazily cached values that the parallel part reads must be settled first
++        for (final WaypointTransmitter w : this.waypoints) {
++            if (w instanceof net.minecraft.world.entity.LivingEntity living) {
++                living.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.WAYPOINT_TRANSMIT_RANGE);
++                living.getBukkitEntity();
++            }
++        }
++        for (final ServerPlayer p : this.players) {
++            p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.WAYPOINT_RECEIVE_RANGE);
++            p.getBukkitEntity();
++        }
++        final int n = receivers.size();
++        final boolean[] serial = new boolean[n];
++        difflux.Islands.helperFor(n, 4, (from, to) -> {
++            for (int i = from; i < to; ++i) serial[i] = !this.diffractUpdateReceiver(receivers.get(i));
++        });
++        for (int i = 0; i < n; ++i) {
++            if (serial[i]) this.cUpdatePlayer(receivers.get(i));
++        }
++    }
++
++    /** True if the receiver's pairs are all up to date; false if something needs the serial pass. Runs on any thread. */
++    private boolean diffractUpdateReceiver(final ServerPlayer player) {
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.diffluenceRows.get(player);
++        if (row == null) return this.waypoints.size() - (this.waypoints.contains(player) ? 1 : 0) == 0 && this.diffluenceUntrackedSources.isEmpty();
++        if (!this.diffluenceUntrackedSources.isEmpty() || row.size() != this.waypoints.size() - (this.waypoints.contains(player) ? 1 : 0)) return false;
++        for (final WaypointTransmitter.Connection connection : row.values()) {
++            if (connection.isBroken()) return false;
++            connection.update();
++        }
++        return true;
++    }
++
+     /** Debug (-Ddiffract.waypointCheck=true): count pairs whose connection is stale or missing, every 20th tick. */
+     public static final boolean DIFFRACT_CHECK = Boolean.getBoolean("diffract.waypointCheck");
+-    private long diffractCheckTicks, diffractCheckPairs, diffractCheckBroken, diffractCheckMissing;
++    private long diffractCheckTicks, diffractCheckPairs, diffractCheckBroken, diffractCheckMissing, diffractCheckStale;
+ 
+     public void diffractCheck() {
+         if (++this.diffractCheckTicks % 20 != 0 || !this.locatorBarEnabled) return;
+@@ -251,12 +306,13 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+                     if (waypoint.makeWaypointConnectionWith(receiver).isPresent()) this.diffractCheckMissing++;
+                 } else {
+                     if (connection.isBroken()) this.diffractCheckBroken++;
++                    else if (connection.diffractStale()) this.diffractCheckStale++;
+                 }
+             }
+         }
+         if (this.diffractCheckTicks % 400 == 0 && this.diffractCheckPairs > 0) {
+             System.out.println("[Diffract] waypoint check " + this.level.dimension().identifier() + " defer=" + DIFFRACT_DEFER + " pairs=" + this.diffractCheckPairs
+-                + " broken=" + this.diffractCheckBroken + " missing=" + this.diffractCheckMissing);
++                + " broken=" + this.diffractCheckBroken + " missing=" + this.diffractCheckMissing + " stale=" + this.diffractCheckStale);
+         }
+     }
+     // Paper end - optimize ServerWaypointManager with locator bar disabled
+diff --git a/net/minecraft/world/waypoints/WaypointTransmitter.java b/net/minecraft/world/waypoints/WaypointTransmitter.java
+index 2213fbb3386e733163b2a6e21f3ad8de18e904d1..0a095ad723d994f1c0798a652569ef23ecb79b95 100644
+--- a/net/minecraft/world/waypoints/WaypointTransmitter.java
++++ b/net/minecraft/world/waypoints/WaypointTransmitter.java
+@@ -76,6 +76,9 @@ public interface WaypointTransmitter extends Waypoint {
+         void update();
+ 
+         boolean isBroken();
++
++        /** Diffract - debug: the client-visible state lags behind the actual positions by more than the update threshold. */
++        default boolean diffractStale() { return false; }
+     }
+ 
+     class EntityAzimuthConnection implements WaypointTransmitter.Connection {
+@@ -110,6 +113,12 @@ public interface WaypointTransmitter extends Waypoint {
+             this.receiver.connection.send(ClientboundTrackedWaypointPacket.removeWaypoint(this.source.getUUID()));
+         }
+ 
++        @Override
++        public boolean diffractStale() {
++            Vec3 direction = this.receiver.position().subtract(this.source.position()).rotateClockwise90();
++            return Mth.abs((float)Mth.atan2(direction.z(), direction.x()) - this.lastAngle) > 0.0088F;
++        }
++
+         @Override
+         public void update() {
+             Vec3 direction = this.receiver.position().subtract(this.source.position()).rotateClockwise90();

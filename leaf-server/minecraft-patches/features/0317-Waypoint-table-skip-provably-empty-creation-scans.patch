@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 04:31:03 +0100
+Subject: [PATCH] Waypoint table: skip provably-empty creation scans
+
+F4. When every other player is connected to a waypoint (and no connection
+exists for a non-member receiver), vanilla's Sets.difference scan can only
+yield the waypoint itself, for which createConnection is a no-op. Same for
+updatePlayer with waypoints. Iterate snapshotted connections directly
+(each iteration only writes its own pair).
+
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index f52bad211bfb18228ad56a19fbb2f7f409cc1827..105413f4bc30e4e7d8f1c28e04d788d14ce5afa8 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -35,6 +35,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     private static final class DiffluenceCfg {
+         static final boolean FAST = diffluence.DiffluenceConfig.flag("waypointTable", true);
+         static final boolean VERIFY = FAST && diffluence.DiffluenceConfig.VERIFY;
++        static final boolean SCAN_SKIP = FAST && diffluence.DiffluenceConfig.flag("waypointScanSkip", true); // F4
+     }
+     // decided once per manager at construction (after profile defaults); never mixes paths
+     private final boolean DIFFLUENCE_FAST = DiffluenceCfg.FAST;
+@@ -45,10 +46,17 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public static long diffluenceVerifyChecks, diffluenceVerifyFails;
+     private int diffluenceOps;
+     private ServerPlayer[] diffluenceScratchP = new ServerPlayer[16];
++    private WaypointTransmitter.Connection[] diffluenceScratchC = new WaypointTransmitter.Connection[16];
++    // F4 invariant guards (normally empty): receivers holding connections while not in players, and sources holding
++    // connections while not tracked. The creation-scan skip below is only taken while both are empty.
++    private final java.util.Set<ServerPlayer> diffluenceOutsiderReceivers = new HashSet<>();
++    private final java.util.Set<WaypointTransmitter> diffluenceUntrackedSources = new HashSet<>();
+     private WaypointTransmitter[] diffluenceScratchW = new WaypointTransmitter[16];
+ 
+     private WaypointTransmitter.Connection cPut(final ServerPlayer player, final WaypointTransmitter waypoint, final WaypointTransmitter.Connection connection) {
+         if (DIFFLUENCE_VERIFY) this.connections.put(player, waypoint, connection);
++        if (!this.players.contains(player)) this.diffluenceOutsiderReceivers.add(player);
++        if (!this.waypoints.contains(waypoint)) this.diffluenceUntrackedSources.add(waypoint);
+         this.diffluenceCols.computeIfAbsent(waypoint, k -> new java.util.HashMap<>()).put(player, connection);
+         return this.diffluenceRows.computeIfAbsent(player, k -> new java.util.LinkedHashMap<>()).put(waypoint, connection);
+     }
+@@ -111,22 +119,33 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
+         int n = 0;
+         if (col != null) {
+-            if (this.diffluenceScratchP.length < col.size()) {
+-                this.diffluenceScratchP = new ServerPlayer[Math.max(col.size(), this.diffluenceScratchP.length * 2)];
++            final int size = col.size();
++            if (this.diffluenceScratchP.length < size) {
++                this.diffluenceScratchP = new ServerPlayer[Math.max(size, this.diffluenceScratchP.length * 2)];
++                this.diffluenceScratchC = new WaypointTransmitter.Connection[this.diffluenceScratchP.length];
+             }
+-            for (ServerPlayer p : col.keySet()) {
+-                this.diffluenceScratchP[n++] = p;
++            for (java.util.Map.Entry<ServerPlayer, WaypointTransmitter.Connection> e : col.entrySet()) {
++                this.diffluenceScratchP[n] = e.getKey();
++                this.diffluenceScratchC[n++] = e.getValue();
+             }
+         }
+-        final ServerPlayer[] snap = this.diffluenceScratchP;
++        final ServerPlayer[] snapP = this.diffluenceScratchP;
++        final WaypointTransmitter.Connection[] snapC = this.diffluenceScratchC;
+         for (int i = 0; i < n; ++i) {
+-            final ServerPlayer receiver = snap[i];
+-            snap[i] = null;
+-            // vanilla reads the live value of each snapshotted entry when it is processed
+-            final WaypointTransmitter.Connection connection = this.cGet(receiver, waypoint);
+-            if (connection != null) {
+-                this.updateConnection(receiver, waypoint, connection);
+-            }
++            final ServerPlayer receiver = snapP[i];
++            final WaypointTransmitter.Connection connection = snapC[i];
++            snapP[i] = null;
++            snapC[i] = null;
++            // each iteration only writes its own (receiver, waypoint) pair, so the snapshotted value is the live value
++            this.updateConnection(receiver, waypoint, connection);
++        }
++        // F4: connected receivers are always a subset of players and never the waypoint itself, so when every other
++        // player is connected the vanilla difference is at most {waypoint}, for which createConnection is a no-op
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> colAfter = this.diffluenceCols.get(waypoint);
++        final int connected = colAfter == null ? 0 : colAfter.size();
++        final int possible = this.players.size() - (waypoint instanceof ServerPlayer sp && this.players.contains(sp) ? 1 : 0);
++        if (DiffluenceCfg.SCAN_SKIP && connected == possible && this.diffluenceOutsiderReceivers.isEmpty()) {
++            return;
+         }
+         for (ServerPlayer player : this.players) {
+             if (!this.cContains(player, waypoint)) {
+@@ -157,6 +176,11 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+             }
+         }
+         final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> rowAfter = this.diffluenceRows.get(player);
++        // F4: a receiver's row never contains itself and only holds tracked waypoints
++        final int connectedW = rowAfter == null ? 0 : rowAfter.size();
++        if (DiffluenceCfg.SCAN_SKIP && connectedW == this.waypoints.size() - (this.waypoints.contains(player) ? 1 : 0) && this.diffluenceUntrackedSources.isEmpty()) {
++            return;
++        }
+         for (WaypointTransmitter waypoint : this.waypoints) {
+             if (rowAfter == null ? !this.cContains(player, waypoint) : !rowAfter.containsKey(waypoint)) {
+                 this.createConnection(player, waypoint);
+@@ -170,6 +194,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public void trackWaypoint(final WaypointTransmitter waypoint) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot track waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
+         this.waypoints.add(waypoint);
++        this.diffluenceUntrackedSources.remove(waypoint); // Diffluence - F4
+ 
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         for (ServerPlayer player : this.players) {
+@@ -209,6 +234,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+                 }
+             }
+             this.waypoints.remove(waypoint);
++            this.diffluenceUntrackedSources.remove(waypoint); // F4: its column is now empty
+             return;
+         }
+         // Diffluence end - F1
+@@ -220,6 +246,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public void addPlayer(final ServerPlayer player) {
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot add player to waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
+         this.players.add(player);
++        this.diffluenceOutsiderReceivers.remove(player); // Diffluence - F4
+ 
+         if (this.locatorBarEnabled) { // Paper - optimize ServerWaypointManager with locator bar disabled
+         for (WaypointTransmitter waypoint : this.waypoints) {
+@@ -261,6 +288,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+             }
+             this.untrackWaypoint(player);
+             this.players.remove(player);
++            this.diffluenceOutsiderReceivers.remove(player); // F4: its row is now empty
+             return;
+         }
+         // Diffluence end - F1
+@@ -281,6 +309,8 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+             }
+             this.diffluenceRows.clear();
+             this.diffluenceCols.clear();
++            this.diffluenceOutsiderReceivers.clear();
++            this.diffluenceUntrackedSources.clear();
+             return;
+         }
+         // Diffluence end - F1

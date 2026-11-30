@@ -1,0 +1,11 @@
+Diffract
+Copyright HabsW
+
+Diffract is a fork of Leaf (https://github.com/Winds-Studio/Leaf) by Winds Studio and contributors, at commit
+dde98e91 of its 26.3 branch. Leaf is based on Paper (https://github.com/PaperMC/Paper) and contains patches
+from Gale, Purpur, Pufferfish, SparklyPaper and other projects. Their authors are named in the patch headers.
+
+The Diffluence (https://github.com/HabsW/DiffluenceMC) and Difflux (https://github.com/HabsW/DiffluxMC) features
+and the Diffract changes are by HabsW.
+
+The licences of all parts are listed in LICENSE.md and the licenses folder. Binaries are GPL-3.0.

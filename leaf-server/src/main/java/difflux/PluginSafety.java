@@ -1,0 +1,84 @@
+package difflux;
+
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.RegisteredListener;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/**
+ * Which plugins may run their event listeners directly on island threads.
+ *
+ * <p>A plugin opts in with {@code folia-supported: true} (plugins written for Folia's region threading already
+ * keep their own state thread-safe and only touch the region they run in) or {@code difflux-island-safe: true}
+ * in its plugin.yml / paper-plugin.yml. The server owner can override with
+ * {@code -Ddifflux.islandSafePlugins=A,B} and {@code -Ddifflux.islandUnsafePlugins=C}. Every other plugin's
+ * listeners run with all islands stopped, exactly like Paper's single thread.
+ */
+public final class PluginSafety {
+    private PluginSafety() {
+    }
+
+    private static final Set<String> FORCE_SAFE = names("difflux.islandSafePlugins");
+    private static final Set<String> FORCE_UNSAFE = names("difflux.islandUnsafePlugins");
+    private static final Map<Plugin, Boolean> CACHE = new ConcurrentHashMap<>();
+
+    private static Set<String> names(final String prop) {
+        final String v = System.getProperty(prop, "");
+        final Set<String> s = new HashSet<>();
+        for (final String n : v.split(",")) {
+            if (!n.isBlank()) {
+                s.add(n.trim().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        return s;
+    }
+
+    public static boolean islandSafe(final Plugin plugin) {
+        return CACHE.computeIfAbsent(plugin, PluginSafety::compute);
+    }
+
+    private static boolean compute(final Plugin plugin) {
+        final String name = plugin.getName().toLowerCase(java.util.Locale.ROOT);
+        if (FORCE_UNSAFE.contains(name)) {
+            return false;
+        }
+        if (FORCE_SAFE.contains(name)) {
+            return true;
+        }
+        if (!(plugin instanceof JavaPlugin jp)) {
+            return false;
+        }
+        for (final String file : Arrays.asList("paper-plugin.yml", "plugin.yml")) {
+            try (InputStream in = jp.getResource(file)) {
+                if (in == null) {
+                    continue;
+                }
+                final Object root = new org.yaml.snakeyaml.Yaml().load(new InputStreamReader(in, StandardCharsets.UTF_8));
+                if (root instanceof Map<?, ?> map) {
+                    return Boolean.TRUE.equals(map.get("folia-supported")) || Boolean.TRUE.equals(map.get("difflux-island-safe"));
+                }
+            } catch (final Exception ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** True when every enabled listener belongs to an island-safe plugin. */
+    public static boolean allIslandSafe(final RegisteredListener[] listeners) {
+        for (final RegisteredListener l : listeners) {
+            final Plugin p = l.getPlugin();
+            if (p.isEnabled() && !islandSafe(p)) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
