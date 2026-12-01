@@ -15,11 +15,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 /**
  * Which plugins may run their event listeners directly on island threads.
  *
- * <p>A plugin opts in with {@code folia-supported: true} (plugins written for Folia's region threading already
- * keep their own state thread-safe and only touch the region they run in) or {@code difflux-island-safe: true}
- * in its plugin.yml / paper-plugin.yml. The server owner can override with
- * {@code -Ddifflux.islandSafePlugins=A,B} and {@code -Ddifflux.islandUnsafePlugins=C}. Every other plugin's
- * listeners run with all islands stopped, exactly like Paper's single thread.
+ * <p>A plugin opts in with {@code difflux-island-safe: true} in its plugin.yml / paper-plugin.yml. The server owner
+ * can override with {@code -Ddifflux.islandSafePlugins=A,B} and {@code -Ddifflux.islandUnsafePlugins=C}. Every other
+ * plugin's listeners run with all islands stopped, exactly like Paper's single thread.
+ *
+ * <p>{@code folia-supported: true} is not enough on its own: Difflux has no Folia classes, so such a plugin detects
+ * Paper and may use code written for one thread. {@code -Ddifflux.trustFoliaPlugins=true} trusts the flag anyway.
  */
 public final class PluginSafety {
     private PluginSafety() {
@@ -27,6 +28,7 @@ public final class PluginSafety {
 
     private static final Set<String> FORCE_SAFE = names("difflux.islandSafePlugins");
     private static final Set<String> FORCE_UNSAFE = names("difflux.islandUnsafePlugins");
+    private static final boolean TRUST_FOLIA = Boolean.getBoolean("difflux.trustFoliaPlugins");
     private static final Map<Plugin, Boolean> CACHE = new ConcurrentHashMap<>();
 
     private static Set<String> names(final String prop) {
@@ -62,13 +64,39 @@ public final class PluginSafety {
                 }
                 final Object root = new org.yaml.snakeyaml.Yaml().load(new InputStreamReader(in, StandardCharsets.UTF_8));
                 if (root instanceof Map<?, ?> map) {
-                    return Boolean.TRUE.equals(map.get("folia-supported")) || Boolean.TRUE.equals(map.get("difflux-island-safe"));
+                    return Boolean.TRUE.equals(map.get("difflux-island-safe")) || (TRUST_FOLIA && Boolean.TRUE.equals(map.get("folia-supported")));
                 }
             } catch (final Exception ignored) {
                 return false;
             }
         }
         return false;
+    }
+
+    private static final ClassValue<Plugin> OWNER = new ClassValue<>() {
+        @Override
+        protected Plugin computeValue(final Class<?> type) {
+            try {
+                return JavaPlugin.getProvidingPlugin(type);
+            } catch (final Throwable t) {
+                return null;
+            }
+        }
+    };
+
+    /**
+     * Plugin code that island code calls outside of events (custom mob goals from Paper's MobGoals API): true when
+     * it must run with the world stopped, which is always unless its plugin is island-safe.
+     */
+    public static boolean mustStopFor(final Object pluginObject) {
+        if (!Islands.mustStop()) {
+            return false;
+        }
+        if (Islands.mustStopChecker()) {
+            return true;
+        }
+        final Plugin p = OWNER.get(pluginObject.getClass());
+        return p == null || !islandSafe(p);
     }
 
     /** True when every enabled listener belongs to an island-safe plugin. */

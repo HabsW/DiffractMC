@@ -1,0 +1,283 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:02:20 +0100
+Subject: [PATCH] Diffract: reach limits for island code
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index e2ea23037aaad922077c9030366e6a09ac7286fa..2f940d80be2cdada4ae182002b66a40cf9432001 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -438,6 +438,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+     }
+ 
+     protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
++        difflux.Reach.entity(this.world, entity.getX(), entity.getZ()); // Difflux - -Ddifflux.checkReach
+         final BlockPos pos = entity.blockPosition();
+         final int sectionX = pos.getX() >> 4;
+         final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
+@@ -612,6 +613,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.getEntities(except, box, into, predicate)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+@@ -734,6 +736,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.getHardCollidingEntities(except, box, into, predicate)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+@@ -774,6 +777,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.<T>getEntities(type, box, into, predicate)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+@@ -814,6 +818,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.<T>getEntities(clazz, except, box, into, predicate)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+@@ -856,6 +861,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.getEntities(except, box, into, predicate, maxCount)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+@@ -898,6 +904,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.<T>getEntities(type, box, into, predicate, maxCount)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+@@ -940,6 +947,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+         final int maxChunkZ = (Mth.floor(box.maxZ) + 2) >> 4;
++        if (difflux.Reach.mustStop(this.world, minChunkX, minChunkZ, maxChunkX, maxChunkZ, false)) { difflux.Islands.stopTheWorldRun(() -> this.<T>getEntities(clazz, except, box, into, predicate, maxCount)); return; } // Difflux - the search reaches past this thread's area
+ 
+         final int minRegionX = minChunkX >> REGION_SHIFT;
+         final int minRegionZ = minChunkZ >> REGION_SHIFT;
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index a95d0702aa0c00870c0b11ad1e99de1d1b090a76..0e1951c1237d79fbd0b1db67e0ab3846795f1479 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1456,6 +1456,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("thunder");
+         if (!this.paperConfig().environment.disableThunder && raining && this.isThundering() && this.spigotConfig.thunderChance > 0 /*&& this.random.nextInt(this.spigotConfig.thunderChance) == 0*/ && chunk.shouldDoLightning(this.random)) { // Spigot // Paper - Option to disable thunder // Gale - Airplane - optimize random calls in chunk ticking - replace random with shouldDoLightning
++            if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.diffluxStrike(minX, minZ)); } else this.diffluxStrike(minX, minZ); // Difflux - a lightning rod up to 128 blocks away can take the strike
++        }
++        profiler.pop();
++    }
++
++    // Difflux start - the strike part of tickThunder
++    private void diffluxStrike(final int minX, final int minZ) {
++        {
+             BlockPos pos = this.findLightningTargetAround(this.getBlockRandomPos(minX, 0, minZ, 15));
+             if (this.isRainingAt(pos)) {
+                 DifficultyInstance difficulty = this.getCurrentDifficultyAt(pos);
+@@ -1488,9 +1496,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+                 }
+             }
+         }
+-
+-        profiler.pop();
+     }
++    // Difflux end
+ 
+     @VisibleForTesting
+     public void tickPrecipitation(final BlockPos pos) {
+@@ -3038,6 +3045,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     public @Nullable BlockPos findNearestMapStructure(
+         final HolderSet<Structure> structureTag, final BlockPos origin, final int maxSearchRadius, final boolean createReference
+     ) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.findNearestMapStructure(structureTag, origin, maxSearchRadius, createReference)); // Difflux - searches (and loads) chunks far away
+         Pair<BlockPos, Holder<Structure>> result = this.getChunkSource()
+             .getGenerator()
+             .findNearestMapStructure(this, structureTag, origin, maxSearchRadius, createReference);
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 636236db5941c145c5794d76c0ef4391e6e98fff..f0e5d4bb6c4acf883a2e4933e9b5481c3c7f139e 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -1271,6 +1271,7 @@ public abstract class Entity
+     public final Object posLock = new Object(); // Paper - log detailed entity tick information
+ 
+     public void move(final MoverType moverType, Vec3 delta) {
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopMove(this.level, this.getX(), this.getZ(), this.getX() + delta.x, this.getZ() + delta.z)) { final Vec3 d = delta; difflux.Islands.stopTheWorldRun(() -> this.move(moverType, d)); return; } // Difflux - a very fast entity leaves this thread's area
+         if (SharedConstants.IS_RUNNING_IN_IDE && !moverType.isServerAndClientSimulated() && !this.canSimulateMovement()) {
+             throw (IllegalStateException)Util.pauseInIde(
+                 new IllegalStateException("Attempted to move entity on a logical side not permitted to simulate movement")
+@@ -4867,7 +4868,7 @@ public abstract class Entity
+     }
+ 
+     public void teleportTo(final double x, final double y, final double z) {
+-        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), x, z)) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z)); return; } // Difflux - a far jump may land in another running sub-area
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), x, z)) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z)); return; } // Difflux - a far jump may land in another running area
+         if (this.level() instanceof ServerLevel) {
+             this.snapTo(x, y, z, this.getYRot(), this.getXRot());
+             this.teleportPassengers();
+@@ -5449,6 +5450,7 @@ public abstract class Entity
+     }
+ 
+     public final void setPosRaw(double x, double y, double z, boolean forceBoundingBoxUpdate) {
++        if (this.inWorld) difflux.Reach.entity(this.level, x, z); // Difflux - -Ddifflux.checkReach
+         // Paper start - rewrite chunk system
+         if (this.updatingSectionStatus) {
+             LOGGER.error(
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index f4bec668f44df85a1db38773972979e416d53bca..1dd937f5bb3105b3290dbf3271550771d2f6ce2b 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -4722,7 +4722,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final TagKey<Block> avoidanceTag) {
+-        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag)); // Difflux - may cross checkerboard sub-cells
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag)); // Difflux - may land past this thread's area
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+@@ -4741,7 +4741,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final Predicate<BlockState> isInvalidPosition) {
+-        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition)); // Difflux - may cross checkerboard sub-cells
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition)); // Difflux - may land past this thread's area
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+diff --git a/net/minecraft/world/entity/TamableAnimal.java b/net/minecraft/world/entity/TamableAnimal.java
+index f2d70d911ca76177692b4df8525d242b29c46998..dc125947c4d880a63ffdf8176ccd83bc58b7ed3b 100644
+--- a/net/minecraft/world/entity/TamableAnimal.java
++++ b/net/minecraft/world/entity/TamableAnimal.java
+@@ -276,7 +276,7 @@ public abstract class TamableAnimal extends Animal implements OwnableEntity {
+     }
+ 
+     private boolean maybeTeleportTo(final int x, final int y, final int z) {
+-        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), x, z)) return difflux.Islands.stopTheWorld(() -> this.maybeTeleportTo(x, y, z)); // Difflux - pets jump to their owner
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), x, z)) return difflux.Islands.stopTheWorld(() -> this.maybeTeleportTo(x, y, z)); // Difflux - pets jump to their owner, which can be anywhere
+         if (!this.canTeleportTo(new BlockPos(x, y, z))) {
+             return false;
+         }
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index 007e7f088e28793190538595b4983926963ad1ae..5c8c2f86fd9d67dd920226e6eb1b403be48226c3 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -201,8 +201,9 @@ public abstract class PathNavigation {
+         profiler.push("pathfind");
+         BlockPos fromPos = above ? this.mob.blockPosition().above() : this.mob.blockPosition();
+         int radius = (int)(maxPathLength + radiusOffset);
+-        PathNavigationRegion region = new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius));
+-        Path path = this.pathFinder.findPath(region, this.mob, targets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier);
++        final Set<BlockPos> diffluxTargets = targets; // Difflux
++        final java.util.function.Supplier<Path> diffluxFind = () -> this.pathFinder.findPath(new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius)), this.mob, diffluxTargets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier); // Difflux
++        Path path = difflux.Reach.mustStop(this.level, fromPos.getX(), fromPos.getZ(), radius, false) ? difflux.Islands.stopTheWorld(diffluxFind) : diffluxFind.get(); // Difflux - a long path reads past this thread's area
+         profiler.pop();
+         // Kaiiju start - petal - async path processing - do tasks after the path is installed
+         if (path != null) {
+diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
+index 0d0ace1217f956401e938808253dfd33e24d366c..98358deadd5e9a4cd42bf21bcaabdf00e9ae04c0 100644
+--- a/net/minecraft/world/level/ServerExplosion.java
++++ b/net/minecraft/world/level/ServerExplosion.java
+@@ -674,6 +674,7 @@ public class ServerExplosion implements Explosion {
+     }
+ 
+     public int explode() {
++        if (difflux.Reach.mustStop(this.level, this.center.x, this.center.z, this.radius * 2.0 + 2.0, true)) return difflux.Islands.stopTheWorld(this::explode); // Difflux - a big explosion reaches past this thread's area
+         // Paper start - collision optimisations
+         this.blockCache = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+         this.chunkPosCache = new long[CHUNK_CACHE_WIDTH * CHUNK_CACHE_WIDTH];
+diff --git a/net/minecraft/world/level/block/entity/BeaconBlockEntity.java b/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
+index 22d15666a5cb1b8b6c7977ebe8f2eae5f3bf59e8..28a3d3724c16dbc853adc559ee6a5d5be16563ea 100644
+--- a/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
+@@ -346,7 +346,7 @@ public class BeaconBlockEntity extends BlockEntity implements MenuProvider, Name
+         final @Nullable Holder<MobEffect> secondaryPower
+         , final BeaconBlockEntity entity // Paper - pass beacon block entity
+     ) {
+-        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, levels, primaryPower, secondaryPower, entity)); return; } // Difflux - reaches 50+ blocks
++        if (difflux.Reach.mustStop(level, worldPosition.getX(), worldPosition.getZ(), entity != null ? entity.getEffectRange() : computeBeaconRange(levels), true)) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, levels, primaryPower, secondaryPower, entity)); return; } // Difflux - reaches 50 blocks, plugins can set more
+         if (!level.isClientSide() && primaryPower != null) {
+             double range = computeBeaconRange(levels); // Paper - diff out applyEffects logic components - see below
+             int baseAmp = computeEffectAmplifier(levels, primaryPower, secondaryPower); // Paper - diff out applyEffects logic components - see below
+diff --git a/net/minecraft/world/level/block/entity/BellBlockEntity.java b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+index 0456bc8dd6245066bb2de8ba51d1412777f76499..7ca2bb362f83ddc0be1060a9a0f0f1652af0b94a 100644
+--- a/net/minecraft/world/level/block/entity/BellBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+@@ -137,7 +137,7 @@ public class BellBlockEntity extends BlockEntity {
+     }
+ 
+     private static void makeRaidersGlow(final Level level, final BlockPos blockPos, final List<LivingEntity> nearbyEntities) {
+-        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> makeRaidersGlow(level, blockPos, nearbyEntities)); return; } // Difflux - raiders up to 48 blocks away
++        if (difflux.Reach.mustStop(level, blockPos.getX(), blockPos.getZ(), 48.0, true)) { difflux.Islands.stopTheWorldRun(() -> makeRaidersGlow(level, blockPos, nearbyEntities)); return; } // Difflux - raiders up to 48 blocks away
+         // Paper start - call bell resonate event and bell reveal raider event
+         final List<org.bukkit.entity.LivingEntity> inRangeRaiders = nearbyEntities.stream().filter(e -> isRaiderWithinRange(blockPos, e)).map(e -> (org.bukkit.entity.LivingEntity) e.getBukkitEntity()).toList();
+         org.bukkit.craftbukkit.event.CraftEventFactory.handleBellResonateEvent(level, blockPos, inRangeRaiders).forEach(e -> glow(e, blockPos));
+diff --git a/net/minecraft/world/level/block/entity/ConduitBlockEntity.java b/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
+index 4031bef641ab7b643953c781c83cf55abd1481ad..fae85fb380c91ad2fd2d23371b0d35aff9589c48 100644
+--- a/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
+@@ -174,7 +174,7 @@ public class ConduitBlockEntity extends BlockEntity {
+     }
+ 
+     private static void applyEffects(Level level, BlockPos worldPosition, int effectRange) { // i = effect range in blocks
+-        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, effectRange)); return; } // Difflux - reaches up to 96 blocks
++        if (difflux.Reach.mustStop(level, worldPosition.getX(), worldPosition.getZ(), effectRange, true)) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, effectRange)); return; } // Difflux - reaches up to 96 blocks
+         // CraftBukkit end
+         int x = worldPosition.getX();
+         int y = worldPosition.getY();
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 6e43f244b17248907689cd6ae2425c3684fd0d23..3f90f7ed38bda896e9fb1e48a7dd1a82c7b614aa 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -329,6 +329,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public BlockState getBlockStateFinal(final int x, final int y, final int z) {
++        difflux.Reach.readChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         // Copied and modified from below
+         // Leaf start - optimize LevelChunk#getBlockStateFinal
+         final int sectionIndex = (y >> 4) - this.minSection;
+@@ -417,6 +418,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public FluidState getFluidState(final int x, final int y, final int z) {
++        difflux.Reach.readChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         // try { // Paper start - Perf: Optimise Chunk#getFluid
+             int sectionIndex = this.getSectionIndex(y);
+             if (sectionIndex >= 0 && sectionIndex < this.sections.length) {
+@@ -439,6 +441,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+     @Override
+     public @Nullable BlockState setBlockState(final BlockPos pos, final BlockState state, final @Block.UpdateFlags int flags) {
++        difflux.Reach.writeChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, pos, "Updating block asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         int y = pos.getY();
+         LevelChunkSection section = this.getSection(this.getSectionIndex(y));
+diff --git a/net/minecraft/world/level/dimension/end/EnderDragonFight.java b/net/minecraft/world/level/dimension/end/EnderDragonFight.java
+index 1a768ecd0792d1afefb2a4be826fc74a9c7f9740..50cbbe2a5c259c81c987aae0381334b485e61916 100644
+--- a/net/minecraft/world/level/dimension/end/EnderDragonFight.java
++++ b/net/minecraft/world/level/dimension/end/EnderDragonFight.java
+@@ -411,6 +411,7 @@ public class EnderDragonFight extends SavedData {
+     }
+ 
+     public void setDragonKilled(final EnderDragon dragon) {
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.setDragonKilled(dragon)); return; } // Difflux - places the exit portal and a gateway up to 96 blocks away
+         if (dragon.getUUID().equals(this.dragonUUID)) {
+             this.dragonEvent.setProgress(0.0F);
+             this.dragonEvent.setVisible(false);

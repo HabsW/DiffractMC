@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:02:20 +0100
+Subject: [PATCH] Diffract: plugin mob goals stop the world
+
+
+diff --git a/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java b/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
+index bc832d6d477069bb349a427866d1678855fe928e..dee51428bcaf5d42e08aedd42c7a4ddf2da1116e 100644
+--- a/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
++++ b/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
+@@ -17,26 +17,31 @@ public class PaperCustomGoal<T extends Mob> extends net.minecraft.world.entity.a
+ 
+     @Override
+     public boolean canUse() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.Islands.stopTheWorld(this.handle::shouldActivate); // Difflux - plugin goals stop the world unless island-safe
+         return handle.shouldActivate();
+     }
+ 
+     @Override
+     public boolean canContinueToUse() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.Islands.stopTheWorld(this.handle::shouldStayActive); // Difflux
+         return handle.shouldStayActive();
+     }
+ 
+     @Override
+     public void start() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::start); return; } // Difflux
+         handle.start();
+     }
+ 
+     @Override
+     public void stop() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::stop); return; } // Difflux
+         handle.stop();
+     }
+ 
+     @Override
+     public void tick() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::tick); return; } // Difflux
+         handle.tick();
+     }
+ 

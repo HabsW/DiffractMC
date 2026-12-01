@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 23:01:56 +0100
+Subject: [PATCH] Diffract: island threads skip Leaf's main-thread chunk cache
+
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 32943d8bf6f6e75fde018f763347d1488980c9c2..cbf6ca491ee2104319bb80daeaf2ae3f83e5d02f 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -101,6 +101,12 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         // Leaf end - thread unsafe chunk map
+     }
+ 
++    // Diffract start - Leaf's chunk cache keeps a last-hit entry in plain fields: island threads must use the concurrent map
++    public final @Nullable LevelChunk diffractFullChunk(final long key) {
++        return this.fullChunksNonSync.isSameThread() ? this.fullChunksNonSync.get(key) : this.fullChunks.get(key);
++    }
++    // Diffract end
++
+     @Override
+     public final LevelChunk moonrise$getFullChunkIfLoaded(final int chunkX, final int chunkZ) {
+         // Leaf start - thread unsafe chunk map
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 74be6af0e8e30745277b7ffb5bc85f49203f0d4d..9ccdb952d1ceaf237d4ae5c09fa582e3d8419c0e 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -1050,11 +1050,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     // Leaf start - thread unsafe chunk map
+     public final @Nullable LevelChunk getChunkAtIfLoadedUnchecked(final int x, final int z) {
+-        return ((ServerLevel) this).getChunkSource().fullChunksNonSync.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z));
++        return ((ServerLevel) this).getChunkSource().diffractFullChunk(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z)); // Diffract - the cache is for the main thread only
+     }
+ 
+     public final @Nullable BlockState getBlockStateIfLoadedUnchecked(final int x, final int y, final int z) {
+-        LevelChunk chunk = ((ServerLevel) this).getChunkSource().fullChunksNonSync.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x >> 4, z >> 4));
++        LevelChunk chunk = ((ServerLevel) this).getChunkSource().diffractFullChunk(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x >> 4, z >> 4)); // Diffract - the cache is for the main thread only
+         return chunk == null ? null : chunk.getBlockStateFinal(x, y, z);
+     }
+     // Leaf end - thread unsafe chunk map
+@@ -1425,7 +1425,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     // Leaf start - optimize fluid state access
+     public final @Nullable FluidState getFluidStateIfLoadedUnchecked(final int x, final int y, final int z) {
+-        LevelChunk chunkAt = ((ServerLevel) this).getChunkSource().fullChunksNonSync.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x >> 4, z >> 4));
++        LevelChunk chunkAt = ((ServerLevel) this).getChunkSource().diffractFullChunk(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x >> 4, z >> 4)); // Diffract - the cache is for the main thread only
+         return chunkAt == null ? null : chunkAt.getFluidStateFinal(x, y, z);
+     }
+     // Leaf end - optimize fluid state access

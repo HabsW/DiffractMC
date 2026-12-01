@@ -102,6 +102,25 @@ The server's disk limited to 120 IOPS and 110 MB/s, otherwise like low2.
 test runs at about 16 TPS while the rest of the world runs at 20. Diffract and the others tick the whole server
 at once, so their number is the whole tick.
 
+### crowd with 12 plugins (0.1.1, 2 runs each, 2026-12-01)
+
+The crowd test with LuckPerms, EssentialsX, WorldEdit, WorldGuard, CoreProtect, ViaVersion, Chunky,
+PlaceholderAPI, Multiverse-Core, GriefPrevention, DecentHolograms and TAB installed, default configs, 2,400
+measured ticks. None of these plugins is island-safe, so every event they listen to pauses the other islands
+(about 2,000 times per tick). The desktop was idle in this session.
+
+| | mean tick | TPS | p99 | CPU cores |
+|---|---|---|---|---|
+| Paper | 64.2 | 15.6 | 79.2 | 1.55 |
+| **Diffract high** | **22.8** | **20** | **30.4** | **1.73** |
+
+### 0.1.1 vs 0.1.0 (2 runs each, same session, idle desktop)
+
+| | 0.1.0 | 0.1.1 |
+|---|---|---|
+| crowd | 14.6 | 14.9 |
+| spread | 13.7 | 13.6 |
+
 ## What this means
 
 - Weak machines: Diffract low ticks as fast as Leaf with the same options and uses 9 to 11% less heap. Ticks are
@@ -122,6 +141,11 @@ at once, so their number is the whole tick.
   despawns per mob type, crop growth, chunk loads, hopper moves) within 15% of Paper's range over six runs.
 - Memory: live heap after full GCs while players explore new chunks for 9 minutes: Diffract high +92 MB, Paper
   +108 MB.
+- Reach (0.1.1, `-Ddifflux.checkReach=true`): crowd, spread, players on bases only 256 blocks apart, the natural
+  world, the 12 plugins, the redstone test and the mob farm. No access past the limits and no errors. The same
+  check on the first 0.1.1 build found island threads reading other chunks through a chunk cache from Leaf that is
+  only safe on the main thread; fixed before release. Redstone: only loose items differ from Paper; mob farm 230
+  natural spawns, Paper 228 in the same session.
 - Soak: 30 minutes with 100 players (high) and 10 players on 2 weak cores (low), no errors. Live heap of the high
   edition after the first minutes: 2,053 MB, after 30 minutes 2,258 MB.
 

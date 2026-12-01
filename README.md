@@ -12,11 +12,11 @@ engine from [Difflux](https://github.com/HabsW/DiffluxMC).
 
 ## Download
 
-**[Download diffract-26.3-0.1.0.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.0/diffract-26.3-0.1.0.jar)**
+**[Download diffract-26.3-0.1.1.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.1/diffract-26.3-0.1.1.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffractMC/releases).
 
-This is the first version. Back up your worlds and try it on a test copy first.
+Back up your worlds and try it on a test copy first.
 
 ## Install
 
@@ -25,7 +25,7 @@ This is the first version. Back up your worlds and try it on a test copy first.
 3. Start it like Paper, or use [start.sh](start.sh), which picks the memory settings for you:
 
 ```
-java -Xms1G -Xmx2G -jar diffract-26.3-0.1.0.jar --nogui
+java -Xms1G -Xmx2G -jar diffract-26.3-0.1.1.jar --nogui
 ```
 
 Worlds, plugins and Paper configs work as they are. Diffract turns on some of Leaf's options by default. If you
@@ -109,20 +109,25 @@ Most settings are Leaf's, in `config/leaf-global.yml`. Diffract adds a few JVM f
 | `-Ddifflux.islandThreads=N` | cores/2 - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.helperThreads=N` | same as island threads | threads that split crowds |
 | `-Ddifflux.islandSafePlugins=A,B` | | plugins whose listeners may run in parallel |
+| `-Ddifflux.trustFoliaPlugins=true` | off | plugins with `folia-supported: true` count as island-safe |
 | `-Ddiffract.deferWaypoints=false` | on | Locator Bar updated on every move, like Paper |
 
-Plugins marked `folia-supported: true` or `difflux-island-safe: true` already run in parallel in the high
-edition; all other plugins run with the other areas paused, like on Paper.
+Plugins marked `difflux-island-safe: true` run their listeners in parallel in the high edition. All other
+plugins, and custom mob goals from plugins, run with the other areas paused, like on Paper. `folia-supported: true`
+alone doesn't count, because such a plugin finds no Folia classes and may use code written for one thread
+(`-Ddifflux.trustFoliaPlugins=true` changes that). Not supported on the high edition: plugins that inject their
+own ticking or mob AI into Minecraft's internals (NMS).
 
 Tested on both editions with LuckPerms, EssentialsX, WorldEdit, WorldGuard, CoreProtect, ViaVersion, Chunky,
-PlaceholderAPI, Multiverse, GriefPrevention, DecentHolograms and TAB: same errors and warnings as on Paper.
+PlaceholderAPI, Multiverse, GriefPrevention, DecentHolograms and TAB: same errors and warnings as on Paper. With
+these 12 plugins and 100 players the high edition ran 22.8 ms per tick, Paper 64.2 ms (15.6 TPS).
 
 ## Building
 
 Needs JDK 25 and git.
 
 ```
-./build.sh 0.1.0
+./build.sh 0.1.1
 ```
 
 The jar ends up in `dist/`. The module folders keep Leaf's names (`leaf-server`, `leaf-api`) so Leaf updates

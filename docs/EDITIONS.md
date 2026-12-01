@@ -45,8 +45,11 @@ The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
 - A busy island is split into a checkerboard of 32 or 64 block areas that tick in parallel, one colour at a
   time. Natural spawning in such an island searches for spawn spots on several cores but spawns the mobs in
   Paper's order, because nearby chunks share the mob cap.
-- Anything that reaches further (teleports, portals, command blocks, chunk loads, plugin listeners) pauses
-  the other islands and runs alone.
+- Each island reads and changes the world at most 64 blocks past its own area (less inside a checkerboard).
+  Anything that reaches further pauses the other islands and runs alone: teleports, portals, command blocks,
+  chunk loads, plugin listeners, long mob searches and paths (for example after raising a mob's follow range),
+  big explosions, piston chains that leave the island, lightning rods, structure searches, beacons and conduits.
+  `-Ddifflux.checkReach=true` logs any access past these limits (for testing, slow).
 - The Locator Bar's per-player pass runs on the helper threads.
 - Leaf's helpers that assume one tick thread are off while islands run: async pathfinding, async tracker,
   async mob spawning, biome cache, and Leaf's entity activation, random tick and despawn optimizations.
@@ -59,8 +62,10 @@ Differences from Paper in the high edition:
 - Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
   thread.
 
-Plugins work without changes. Their event listeners run while the other islands are paused. Plugins marked
-`folia-supported: true` or `difflux-island-safe: true` in `plugin.yml` run in parallel.
+Plugins work without changes. Their event listeners and custom mob goals run while the other islands are
+paused. Plugins marked `difflux-island-safe: true` in `plugin.yml` run their listeners in parallel.
+`folia-supported: true` alone doesn't count (`-Ddifflux.trustFoliaPlugins=true` changes that). Plugins that inject
+their own ticking or mob AI into Minecraft's internals (NMS) are not supported on the high edition.
 
 ## Tests
 

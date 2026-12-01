@@ -45,13 +45,13 @@ git -C leaf-server/src/minecraft/java commit -am "My change"
 ```bash
 cd benchkit && scripts/build.sh                       # bots and plugins against the stock Paper extraction
 scripts/run-busy.sh mylabel stock                     # one busy run on stock Paper
-DIFFLUENCE_JAR=../dist/diffract-26.3-0.1.0.jar scripts/run-busy.sh mylabel diffluence
+DIFFLUENCE_JAR=../dist/diffract-26.3-0.1.1.jar scripts/run-busy.sh mylabel diffluence
 scripts/campaign.sh my.spec 3                         # interleaved repeats of a spec file
 python3 scripts/report.py runs/busy <campaign tag>     # tick, CPU, RSS, live heap, disk and network per run
 specs/run-profile.sh low2 mycampaign my.spec 3        # same on an emulated weak 2-core machine
 HDD=1 specs/run-profile.sh low2 ...                   # and a slow hard disk
-specs/redstone-parity.sh rp1 stock d=../dist/diffract-26.3-0.1.0.jar
-specs/farm-parity.sh fp1 ../dist/diffract-26.3-0.1.0.jar 2
+specs/redstone-parity.sh rp1 stock d=../dist/diffract-26.3-0.1.1.jar
+specs/farm-parity.sh fp1 ../dist/diffract-26.3-0.1.1.jar 2
 ```
 
 Jars, extraction caches and world templates live in `$BENCH_DATA` (default `benchkit/data`, not committed). Put

@@ -236,7 +236,7 @@ public final class Islands {
     /** Participants currently executing island work; written under LOCK, read lock-free while spinning. */
     private static volatile int running;
     private static volatile boolean stopRequested;
-    private static volatile Thread stopOwner;
+    static volatile Thread stopOwner;
     /** Spin before blocking when parking or waiting for a stop (most stops last a few microseconds). */
     static final long SPIN_NANOS = Long.getLong("difflux.stwSpinNanos", 50_000L);
 
@@ -477,7 +477,7 @@ public final class Islands {
                 // Diffract - spawn attempts stay in list order on this thread: they share the per-player mob cap, and the
                 // checkerboard order moved natural spawns away from the chunks that Paper serves first (mob farms halved)
                 if (CHECKER_SPAWN) {
-                    checkerboard(is, is.spawnChunks, c -> source.diffluxTickSpawningChunk(c, plan));
+                    checkerboard(is, is.spawnChunks, c -> (((long) (c.getPos().x() >> 1)) << 32) | ((c.getPos().z() >> 1) & 0xFFFFFFFFL), 1, c -> source.diffluxTickSpawningChunk(c, plan));
                 } else if (SPLIT_SPAWN && net.minecraft.world.level.NaturalSpawner.diffractCanSplit(level)) {
                     final ArrayList<LevelChunk> sc = is.spawnChunks;
                     final int n = sc.size();
@@ -516,7 +516,10 @@ public final class Islands {
             while (!events.isEmpty()) {
                 safepoint();
                 final BlockEventData e = events.removeFirst();
-                if (!level.diffluxRunBlockEvent(e)) {
+                // a piston moves blocks up to 13 away; a chain of them can walk out of the island within one tick
+                final boolean ran = Reach.mustStop(level, e.pos().getX(), e.pos().getZ(), 13.0, true)
+                        ? stopTheWorld(() -> level.diffluxRunBlockEvent(e)) : level.diffluxRunBlockEvent(e);
+                if (!ran) {
                     is.rescheduleEvents.add(e);
                 }
             }
@@ -526,7 +529,7 @@ public final class Islands {
             final ArrayList<Entity> entities = is.entities;
             if (is.checkerAllowed && HELPERS > 0 && entities.size() >= CHECKER_MIN_ENTITIES) {
                 checkerboard(is, entities, e -> (((long) (e.getBlockX() >> ENTITY_CELL_SHIFT)) << 32) | ((e.getBlockZ() >> ENTITY_CELL_SHIFT) & 0xFFFFFFFFL),
-                        e -> level.diffluxTickListedEntity(e, trm));
+                        ENTITY_CELL_SHIFT - 4, e -> level.diffluxTickListedEntity(e, trm));
             } else {
                 for (int i = 0, n = entities.size(); i < n; ++i) {
                     safepoint();
@@ -539,7 +542,7 @@ public final class Islands {
             final ArrayList<TickingBlockEntity> tickers = is.tickers;
             if (is.checkerAllowed && HELPERS > 0 && tickers.size() >= CHECKER_MIN_BLOCK_ENTITIES) {
                 checkerboard(is, tickers, t -> (((long) (t.getPos().getX() >> ENTITY_CELL_SHIFT)) << 32) | ((t.getPos().getZ() >> ENTITY_CELL_SHIFT) & 0xFFFFFFFFL),
-                        t -> level.diffluxTickBlockEntity(t, runs, is.removedTickers));
+                        ENTITY_CELL_SHIFT - 4, t -> level.diffluxTickBlockEntity(t, runs, is.removedTickers));
             } else {
                 for (int i = 0, n = tickers.size(); i < n; ++i) {
                     safepoint();
@@ -581,6 +584,10 @@ public final class Islands {
         int done;
         Throwable failure;
 
+        /** Checkerboard: sub-area key of each list and the sub-area size (chunks = 1 << subShift); null otherwise. */
+        long[] keys;
+        int subShift = -1;
+
         SubPhase(final Island island, final ArrayList<ArrayList<T>> cells, final java.util.function.Consumer<T> body) {
             this.island = island;
             this.cells = cells;
@@ -592,6 +599,9 @@ public final class Islands {
             final int n = this.cells.size();
             while ((i = this.next.getAndIncrement()) < n) {
                 try {
+                    if (this.keys != null) {
+                        setSub(this.keys[i], this.subShift);
+                    }
                     final ArrayList<T> items = this.cells.get(i);
                     for (int k = 0, m = items.size(); k < m; ++k) {
                         safepoint();
@@ -604,6 +614,9 @@ public final class Islands {
                         }
                     }
                 } finally {
+                    if (this.keys != null) {
+                        setSub(0L, -1);
+                    }
                     synchronized (this) {
                         if (++this.done == n) {
                             this.notifyAll();
@@ -611,6 +624,20 @@ public final class Islands {
                     }
                 }
             }
+        }
+    }
+
+    /** Sub-area of the checkerboard item the tick thread is running (island threads keep theirs in IslandThread). */
+    static long mainSubKey;
+    static int mainSubShift = -1;
+
+    static void setSub(final long key, final int shift) {
+        if (Thread.currentThread() instanceof IslandThread t) {
+            t.subKey = key;
+            t.subShift = shift;
+        } else {
+            mainSubKey = key;
+            mainSubShift = shift;
         }
     }
 
@@ -651,14 +678,6 @@ public final class Islands {
                 self.island = null;
             }
         }
-    }
-
-    /**
-     * A move inside a checkerboard sub-phase is "far" when it could land beyond the sub-area's neighbours. Moves up
-     * to 48 blocks only reach neighbouring sub-areas, which are idle in this colour (like walking across a border).
-     */
-    public static boolean farMove(final double fromX, final double fromZ, final double toX, final double toZ) {
-        return Math.abs(toX - fromX) > 48.0 || Math.abs(toZ - fromZ) > 48.0;
     }
 
     /**
@@ -752,7 +771,7 @@ public final class Islands {
     }
 
     private static void checkerboard(final Island is, final ArrayList<LevelChunk> chunks, final ChunkBody body) {
-        checkerboard(is, chunks, c -> (((long) (c.getPos().x() >> 1)) << 32) | ((c.getPos().z() >> 1) & 0xFFFFFFFFL), body::run);
+        checkerboard(is, chunks, c -> (((long) (c.getPos().x() >> 1)) << 32) | ((c.getPos().z() >> 1) & 0xFFFFFFFFL), 1, body::run);
     }
 
     /**
@@ -761,16 +780,18 @@ public final class Islands {
      * in parallel on helper threads, items inside a sub-cell in list order.
      */
     private static <T> void checkerboard(final Island is, final List<T> items, final java.util.function.ToLongFunction<T> subCell,
-                                         final java.util.function.Consumer<T> body) {
+                                         final int subShift, final java.util.function.Consumer<T> body) {
         if (items.isEmpty()) {
             return;
         }
         ensureHelpers();
         @SuppressWarnings("unchecked")
         final ArrayList<ArrayList<T>>[] byColour = new ArrayList[4];
+        final it.unimi.dsi.fastutil.longs.LongArrayList[] keysByColour = new it.unimi.dsi.fastutil.longs.LongArrayList[4];
         final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<ArrayList<T>> sub = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
         for (int c = 0; c < 4; ++c) {
             byColour[c] = new ArrayList<>();
+            keysByColour[c] = new it.unimi.dsi.fastutil.longs.LongArrayList();
         }
         long lastKey = Long.MIN_VALUE;
         ArrayList<T> last = null;
@@ -783,6 +804,7 @@ public final class Islands {
                 sub.put(key, list);
                 final int sx = (int) (key >> 32), sz = (int) key;
                 byColour[(sx & 1) | ((sz & 1) << 1)].add(list);
+                keysByColour[(sx & 1) | ((sz & 1) << 1)].add(key);
             }
             list.add(it);
             lastKey = key;
@@ -796,6 +818,8 @@ public final class Islands {
                     continue;
                 }
                 final SubPhase<T> sp = new SubPhase<>(is, cells, body);
+                sp.keys = keysByColour[c].toLongArray();
+                sp.subShift = subShift;
                 final int helpers = Math.min(HELPERS, cells.size() - 1);
                 for (int h = 0; h < helpers; ++h) {
                     helperQueue.offer(sp);
@@ -1267,6 +1291,7 @@ public final class Islands {
                 + " serialPhases=" + serialPhases + " avgIslands=" + String.format("%.2f", islandSum / (double) Math.max(1, parallelPhases))
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
-                + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + checkerPhases + " helpers=" + HELPERS;
+                + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + checkerPhases + " helpers=" + HELPERS
+                + (Reach.CHECK ? " " + Reach.summary() : "");
     }
 }
