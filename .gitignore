@@ -29,3 +29,9 @@ leaf-server/src/minecraft
 paper-api
 paper-server
 
+
+# Diffract
+/dist/
+/benchkit/data/
+/benchkit/runs/
+/benchkit/build/

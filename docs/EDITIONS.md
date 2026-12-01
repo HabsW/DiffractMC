@@ -6,14 +6,15 @@
 edition: auto
 ```
 
-`auto` picks **low** on 4 or fewer CPU threads and **high** otherwise. `-Ddiffract.edition=low|high` overrides
+`auto` picks **low** on 4 or fewer CPU threads and **high** otherwise (5 or more). `-Ddiffract.edition=low|high` overrides
 the file.
 
 ## Both editions
 
 Compared to Leaf as shipped:
 
-- On: Leaf's DAB (mobs far from players run their AI less often), biome cache, fewer useless entity packets,
+- On: Leaf's DAB (mobs far from players run their AI less often; also exempt: allay, iron golem, warden, dragon,
+  wither), biome cache, fewer useless entity packets,
   optimized powered rails, cactus survival check before growth, skipping inactive entities in `/execute`.
 - Block face shapes are built when they're first used instead of at start (live heap after start 167 MB
   instead of 237 MB in one test). `-Ddiffract.warmShapeFaces=true` builds them at start like Paper.
@@ -52,13 +53,15 @@ The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
   `-Ddifflux.checkReach=true` logs any access past these limits (for testing, slow).
 - The Locator Bar's per-player pass runs on the helper threads.
 - Leaf's helpers that assume one tick thread are off while islands run: async pathfinding, async tracker,
-  async mob spawning, biome cache, and Leaf's entity activation, random tick and despawn optimizations.
+  async mob spawning, parallel world ticking, biome cache, and Leaf's entity activation, random tick and despawn
+  optimizations.
 
 Differences from Paper in the high edition:
 
 - Things happening at far-apart places in the same tick can happen in a different order.
-- Mobs spawned during a tick start ticking the next tick.
-- Mob caps are counted once at the start of the tick.
+- Raids and the dragon fight run before block ticks; phantoms, patrols, cats and wandering traders spawn at the end
+  of the tick and start ticking the next one.
+- The whole-world mob cap is counted at the start of the tick (per-player caps are exact).
 - Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
   thread.
 
@@ -71,10 +74,12 @@ their own ticking or mob AI into Minecraft's internals (NMS) are not supported o
 
 Before a build is called done:
 
+- Timing: pistons, sticky pistons with 1 to 5 tick pulses, observers, TNT, falling sand and dispensers at five sites,
+  every tick for 120 ticks (11,590 lines): both editions equal to Paper.
 - Redstone, hoppers, pistons, observers and water at six sites, 2,822 ticks, 217 counters vs Paper: only the
   number of loose items differs, and it differs between Paper runs too.
 - Mob farm and spawner farms on a superflat world, natural spawns at the farm vs Paper (Paper: 222-244).
 - A natural world with players, 3,600 ticks, three runs: every counter with 100+ events (spawns and despawns
   per mob type, crop growth, chunk loads, hopper moves) within 15% of Paper's range over six runs.
-- Live memory after full GCs over 10+ minutes of exploring players: grows like Paper's.
+- Live memory after full GCs over 9 minutes of exploring players: grows like Paper's.
 - 30 minutes with 100 players (high) and with 10 players on 2 cores (low): no errors.

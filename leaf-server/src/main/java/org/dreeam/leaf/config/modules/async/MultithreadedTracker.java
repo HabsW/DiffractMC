@@ -13,7 +13,7 @@ public class MultithreadedTracker extends ConfigModule {
     }
 
     @Experimental
-    public static boolean enabled = !diffract.Edition.HIGH; // Diffract - low edition on (passed the redstone and natural tests)
+    public static boolean enabled = !diffract.Edition.ISLANDS; // Diffract - low edition on (passed the redstone and natural tests)
     public static int threads = 0;
     public static int minEntitiesPerTask = 64;
     private static boolean asyncTrackerInitialized;

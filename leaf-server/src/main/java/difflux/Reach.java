@@ -131,6 +131,13 @@ public final class Reach {
         return Islands.PARALLEL && !okBlocks(level, x, z, x, z, radius, write) && Islands.mustStop();
     }
 
+    /** True when island code must stop the world before reading the blocks between two points (line of sight, ray casts). */
+    public static boolean mustStopRay(final Level level, final net.minecraft.world.phys.Vec3 from, final net.minecraft.world.phys.Vec3 to) {
+        return Islands.PARALLEL
+                && !okBlocks(level, Math.min(from.x, to.x), Math.min(from.z, to.z), Math.max(from.x, to.x), Math.max(from.z, to.z), 1.0, false)
+                && Islands.mustStop();
+    }
+
     /** True when island code must stop the world before moving something from (fromX, fromZ) to (toX, toZ). */
     public static boolean mustStopMove(final Level level, final double fromX, final double fromZ, final double toX, final double toZ) {
         if (!Islands.PARALLEL) {
@@ -185,13 +192,39 @@ public final class Reach {
                 .map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName() + ":" + f.getLineNumber())
                 .reduce((a, b) -> a + " < " + b).orElse("?"));
         final String k = what + " " + site;
-        final LongAdder n = VIOLATIONS.computeIfAbsent(k, x -> new LongAdder());
-        if (n.sum() == 0) {
+        final LongAdder fresh = new LongAdder();
+        final LongAdder n = VIOLATIONS.putIfAbsent(k, fresh);
+        if (n == null) {
             final Islands.Island is = Islands.current();
-            LOGGER.warn("[Difflux] reach {} at chunk {},{} ({}) from {}", what, cx, cz,
+            LOGGER.warn("reach {} at chunk {},{} ({}) from {}", what, cx, cz,
                     is != null && is.checker && subShift(Thread.currentThread()) >= 0 ? "checkerboard" : "island", site);
+            fresh.increment();
+        } else {
+            n.increment();
         }
-        n.increment();
+    }
+
+    private static final java.lang.management.ThreadMXBean THREADS = java.lang.management.ManagementFactory.getThreadMXBean();
+
+    /**
+     * -Ddifflux.checkReach: a stop requested while holding a monitor deadlocks if another island blocks on that monitor
+     * (it never reaches a safepoint). Logs each such site once.
+     */
+    static void checkNoMonitorsHeld() {
+        final java.lang.management.ThreadInfo[] info = THREADS.getThreadInfo(new long[]{Thread.currentThread().threadId()}, true, false);
+        if (info.length == 0 || info[0] == null || info[0].getLockedMonitors().length == 0) {
+            return;
+        }
+        final StringBuilder held = new StringBuilder();
+        for (final java.lang.management.MonitorInfo m : info[0].getLockedMonitors()) {
+            held.append(m.getClassName()).append(' ');
+        }
+        final String site = StackWalker.getInstance().walk(st -> st.skip(2).limit(6)
+                .map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName() + ":" + f.getLineNumber())
+                .reduce((a, b) -> a + " < " + b).orElse("?"));
+        if (VIOLATIONS.putIfAbsent("stw-under-lock " + site, new LongAdder()) == null) {
+            LOGGER.warn("stop requested while holding monitors [{}] from {}", held.toString().trim(), site);
+        }
     }
 
     public static String summary() {

@@ -29,7 +29,13 @@ public class DynamicActivationofBrain extends ConfigModule {
         "axolotl",
         "hoglin",
         "zombified_piglin",
-        "goat"
+        "goat",
+        // Diffract - as Difflux: sorters, iron farms and bosses keep their full AI
+        "allay",
+        "iron_golem",
+        "warden",
+        "ender_dragon",
+        "wither"
     ));
 
     @Override

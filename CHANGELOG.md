@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.2 (Leaf 26.3, Paper 26.3)
+
+- High edition, fixed timing: pistons, TNT, falling blocks and other things created during a tick were one tick late,
+  and short pulses into sticky pistons could end differently. Now equal to Paper tick by tick, in both editions
+- High edition, fixed: DAB ignored distances with 4 or more players; RidableMoveEvent never fired; per-world tick times
+  were zero; an interrupted tick thread could hang the server
+- High edition, fixed: shared state several areas could change at once (loot randomness, TNT and projectile limits,
+  stats, per-player mob caps, bow ammo, Purpur formulas), parallel world ticking is forced off
+- DAB also exempts allays, iron golems, wardens, the dragon and the wither
+- `/leaf reload` runs between ticks; unloaded worlds no longer stay in memory
+- start.sh finds the jar and uses 6 GB on bigger machines, `/version` shows the Diffract version, no more `difflux.yml`
+- About the same speed as 0.1.1: 100 players in one town 15.8 ms (0.1.1: 15.2), 200 players far apart 13.9 ms (13.9),
+  low edition on 2 weak cores 15.3 ms (15.2)
+
 ## 0.1.1 (Leaf 26.3, Paper 26.3)
 
 - High edition: island code that would reach more than 64 blocks past its area now pauses the other islands

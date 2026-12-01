@@ -9,7 +9,7 @@ export DIFFLUENCE_BENCH_RUN="${DIFFLUENCE_BENCH_RUN:-$KIT/runs}"
 TAG="${CAMPAIGN:-$(basename "$SPEC" .spec)}-$(date +%Y%m%dT%H%M%S)"
 LOG="$DIFFLUENCE_BENCH_RUN/campaign-$TAG.log"
 mapfile -t LINES < <(grep -vE '^\s*(#|$)' "$SPEC")
-df -h /home | tail -1 | tee -a "$LOG"
+df -h . | tail -1 | tee -a "$LOG"
 N=${#LINES[@]}
 for rep in $(seq 1 "$REPS"); do
   # rotate the order every rep so position-in-rep effects (slow host drift) cancel across reps
@@ -24,6 +24,6 @@ for rep in $(seq 1 "$REPS"); do
     env "${envs[@]}" "$KIT/scripts/run-busy.sh" "$TAG-$name-r$rep" "$kind" "${flags[@]}" 2>&1 | tail -3 | tee -a "$LOG"
   done
 done
-df -h /home | tail -1 | tee -a "$LOG"
+df -h . | tail -1 | tee -a "$LOG"
 python3 "$KIT/scripts/compare.py" "$DIFFLUENCE_BENCH_RUN/busy" --match "$TAG" | tee -a "$LOG"
 echo "CAMPAIGN-DONE $TAG" | tee -a "$LOG"

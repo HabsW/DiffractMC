@@ -1,0 +1,5 @@
+name: DiffluxTiming
+version: 1.0
+main: difflux.timing.TimingPlugin
+api-version: '26.3'
+description: Per-tick timeline of pistons, TNT, falling blocks and dispensers, for exact timing comparison with Paper.

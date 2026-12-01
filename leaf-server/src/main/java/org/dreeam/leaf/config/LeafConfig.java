@@ -83,7 +83,7 @@ public class LeafConfig {
                 Command.broadcastCommandMessage(sender, Component.text("Failed to reload config. See error in console!", NamedTextColor.RED));
                 LOGGER.error("Failed to reload config!", e);
             }
-        }, Util.ioPool());
+        }, difflux.Islands.ENABLED ? net.minecraft.server.MinecraftServer.getServer()::execute : Util.ioPool()); // Diffract - on the tick thread between ticks: the options that are off under islands must not flip on while island threads run
     }
 
     // Init config

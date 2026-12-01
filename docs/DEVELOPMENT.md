@@ -32,7 +32,7 @@ git -C leaf-server/src/minecraft/java commit -am "My change"
 
 ## Rules for a change
 
-1. **Same behaviour as Paper.** `specs/redstone-parity.sh` (217 counters) must match Paper except loose item
+1. **Same behaviour as Paper.** `specs/timing-parity.sh` must give Paper's file, `specs/redstone-parity.sh` (217 counters) must match Paper except loose item
    counts, `specs/farm-parity.sh` must give the mob farm Paper's spawns, and a natural world must stay within
    Paper's run-to-run range. Run Paper against Paper first to know the noise.
 2. **Plugins keep working.** Anything that can reach outside its island stops the other islands first.
@@ -45,15 +45,19 @@ git -C leaf-server/src/minecraft/java commit -am "My change"
 ```bash
 cd benchkit && scripts/build.sh                       # bots and plugins against the stock Paper extraction
 scripts/run-busy.sh mylabel stock                     # one busy run on stock Paper
-DIFFLUENCE_JAR=../dist/diffract-26.3-0.1.1.jar scripts/run-busy.sh mylabel diffluence
+DIFFLUENCE_JAR=../dist/diffract-26.3-0.1.2.jar scripts/run-busy.sh mylabel diffluence
 scripts/campaign.sh my.spec 3                         # interleaved repeats of a spec file
 python3 scripts/report.py runs/busy <campaign tag>     # tick, CPU, RSS, live heap, disk and network per run
 specs/run-profile.sh low2 mycampaign my.spec 3        # same on an emulated weak 2-core machine
 HDD=1 specs/run-profile.sh low2 ...                   # and a slow hard disk
-specs/redstone-parity.sh rp1 stock d=../dist/diffract-26.3-0.1.1.jar
-specs/farm-parity.sh fp1 ../dist/diffract-26.3-0.1.1.jar 2
+specs/redstone-parity.sh rp1 stock d=../dist/diffract-26.3-0.1.2.jar
+specs/timing-parity.sh t1 stock new=../dist/diffract-26.3-0.1.2.jar   # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
+specs/farm-parity.sh fp1 ../dist/diffract-26.3-0.1.2.jar 2
 ```
 
 Jars, extraction caches and world templates live in `$BENCH_DATA` (default `benchkit/data`, not committed). Put
-the official `paper-26.3-263.jar` into `$BENCH_DATA/jars/`. The profiles use cpu numbers of a Ryzen 9 9950X3D
+the official `paper-26.3-263.jar` into `$BENCH_DATA/jars/`; `scripts/build.sh` unpacks it on the first run. Build the
+busy world once with `TEMPLATE=fresh BUILD=1 KEEP_WORLD=1 scripts/run-busy.sh make-world stock` and copy the kept
+`world` folder to `$BENCH_DATA/templates/busy263`. A spec file has one server per line, for example
+`paper stock` and `dfr diffluence DIFFLUENCE_JAR=/path/diffract.jar -Ddiffract.edition=high`. The profiles use cpu numbers of a Ryzen 9 9950X3D
 (V-cache CCD 0-7,16-23); change `SERVER_CPUS` and `BOT_CPUS` for other CPUs. See [BENCHMARKS.md](BENCHMARKS.md).

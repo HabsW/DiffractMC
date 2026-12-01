@@ -12,20 +12,23 @@ engine from [Difflux](https://github.com/HabsW/DiffluxMC).
 
 ## Download
 
-**[Download diffract-26.3-0.1.1.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.1/diffract-26.3-0.1.1.jar)**
+**[Download diffract-26.3-0.1.2.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.2/diffract-26.3-0.1.2.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffractMC/releases).
 
-Back up your worlds and try it on a test copy first.
+This is an early version. Back up your worlds and try it on a test copy first.
+
+Update from any older version. Before 0.1.2 the high edition ran pistons, TNT and falling blocks one tick late
+compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could read blocks from the wrong chunk.
 
 ## Install
 
 1. Stop your server and back up your worlds.
 2. Replace your Paper or Leaf jar with the Diffract jar.
-3. Start it like Paper, or use [start.sh](start.sh), which picks the memory settings for you:
+3. Start it like Paper, or use [start.sh](start.sh), which picks the GC flags (set `MEMORY=` for the heap):
 
 ```
-java -Xms1G -Xmx2G -jar diffract-26.3-0.1.1.jar --nogui
+java -Xms1G -Xmx2G -jar diffract-26.3-0.1.2.jar --nogui
 ```
 
 Worlds, plugins and Paper configs work as they are. Diffract turns on some of Leaf's options by default. If you
@@ -63,31 +66,37 @@ Same PC (Ryzen 9 9950X3D, CachyOS), bots as players, all servers at 20 TPS unles
 - \* Folia: tick time of one region. Folia ticks every region on its own, so far-apart players get very short
   ticks there. It used 2.08 cores for that, Diffract 1.72.
 
+The high-edition rows were measured on 2026-11-30 while other programs were running; on an idle desktop the same
+tests gave 14.6 and 13.7 ms. Numbers here and in the Difflux README come from different sessions, heap sizes and run
+lengths, so don't compare them with each other.
+
 The weak CPU is emulated: 2 or 4 cores without V-cache with a memory-heavy load on their other SMT threads, a
 memory limit for the whole server process and the same JVM flags for every server. Method and all numbers:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Is it still vanilla?
 
-Diffract's defaults and every Leaf option it turns on were checked against Paper: redstone, hoppers, pistons and water
-in an exact test (217 counters), a mob-farm test and a natural world (spawns, despawns, crop growth, item
-moves). Options that changed anything stayed off, for example Leaf's sleeping block entities (hoppers moved
-4.6 times as many items) and spawn throttling (far fewer axolotls).
+Both editions were checked against Paper: piston, TNT, falling block and dispenser timing tick by tick (11,590
+lines, all equal), redstone, hopper and water counts (217 counters, only loose items differ), a mob farm and a
+natural world (spawns, despawns, crop growth, item moves). Apart from DAB below, Leaf options that changed
+anything stayed off, for example sleeping block entities (hoppers moved 4.6 times as many items) and spawn
+throttling (far fewer axolotls).
 
 Differences from Paper you can notice:
 
-- Mobs far from players run their AI less often (Leaf's DAB). `dab.enabled: false` under `performance` in
-  `config/leaf-global.yml` turns it off.
+- Mobs far from players run their AI less often (Leaf's DAB, from 12 blocks on; villagers, allays, iron golems,
+  bosses and a few more are exempt). `dab.enabled: false` under `performance` in `config/leaf-global.yml` turns it
+  off.
 - An empty server pauses after 60 seconds, like vanilla (Paper never pauses).
 - Locator Bar arrows can update one tick later.
-- High edition: things happening at far-apart places in the same tick can happen in a different order, and
-  mobs spawned during a tick start ticking the next tick. Details in [docs/EDITIONS.md](docs/EDITIONS.md).
+- Glow squids dry out a little more often (Leaf does the same).
+- High edition: things happening at far-apart places in the same tick can happen in a different order. Details in [docs/EDITIONS.md](docs/EDITIONS.md).
 - Leaf's own changes, see [Leaf's docs](https://www.leafmc.one/docs/getting-started).
 
 ## Diffract, Difflux or Diffluence?
 
 **Diffract** (this one)
-- Cheapest to run: less memory than Leaf on small machines, multicore on big ones
+- Aimed at low running cost: less memory than Leaf on small machines, multicore on big ones
 - Built on Leaf, so more changes compared to Paper (mob AI far from players, Leaf's tweaks)
 
 **[Difflux](https://github.com/HabsW/DiffluxMC)**
@@ -96,7 +105,7 @@ Differences from Paper you can notice:
 
 **[Diffluence](https://github.com/HabsW/DiffluenceMC)**
 - Behaves exactly like Paper, checked at run time
-- About 20-25% shorter ticks on busy servers
+- About 15-25% shorter ticks on busy servers
 
 ## Settings
 
@@ -106,7 +115,7 @@ Most settings are Leaf's, in `config/leaf-global.yml`. Diffract adds a few JVM f
 |---|---|---|
 | `-Ddiffract.edition=low` | auto | edition (or set it in `diffract.yml`) |
 | `-Ddifflux.islands=false` | on in high | turn multicore ticking off |
-| `-Ddifflux.islandThreads=N` | cores/2 - 1, max 15 | island threads besides the main thread |
+| `-Ddifflux.islandThreads=N` | CPU threads/2 - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.helperThreads=N` | same as island threads | threads that split crowds |
 | `-Ddifflux.islandSafePlugins=A,B` | | plugins whose listeners may run in parallel |
 | `-Ddifflux.trustFoliaPlugins=true` | off | plugins with `folia-supported: true` count as island-safe |
@@ -127,7 +136,7 @@ these 12 plugins and 100 players the high edition ran 22.8 ms per tick, Paper 64
 Needs JDK 25 and git.
 
 ```
-./build.sh 0.1.1
+./build.sh
 ```
 
 The jar ends up in `dist/`. The module folders keep Leaf's names (`leaf-server`, `leaf-api`) so Leaf updates
@@ -139,7 +148,6 @@ merge easily. Patch workflow and the benchmark kit: [docs/DEVELOPMENT.md](docs/D
 - Real players and long uptimes (the longest test so far was 30 minutes)
 - Idle CPU: Folia uses less while nobody is online
 - Big plugin setups on real servers on the high edition
-- Glow squids dry out a little more often than on Paper (Leaf does the same)
 
 ## License
 

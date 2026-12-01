@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -29,7 +28,6 @@ public final class PluginSafety {
     private static final Set<String> FORCE_SAFE = names("difflux.islandSafePlugins");
     private static final Set<String> FORCE_UNSAFE = names("difflux.islandUnsafePlugins");
     private static final boolean TRUST_FOLIA = Boolean.getBoolean("difflux.trustFoliaPlugins");
-    private static final Map<Plugin, Boolean> CACHE = new ConcurrentHashMap<>();
 
     private static Set<String> names(final String prop) {
         final String v = System.getProperty(prop, "");
@@ -42,8 +40,24 @@ public final class PluginSafety {
         return s;
     }
 
+    /** Verdict per plugin main class: computed once, outside any lock, and dropped with the class on a plugin reload. */
+    private static final ClassValue<Boolean> SAFE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(final Class<?> type) {
+            try {
+                return compute(JavaPlugin.getProvidingPlugin(type));
+            } catch (final Throwable t) {
+                return false;
+            }
+        }
+    };
+
     public static boolean islandSafe(final Plugin plugin) {
-        return CACHE.computeIfAbsent(plugin, PluginSafety::compute);
+        if (plugin instanceof JavaPlugin) {
+            return SAFE.get(plugin.getClass());
+        }
+        return FORCE_SAFE.contains(plugin.getName().toLowerCase(java.util.Locale.ROOT))
+                && !FORCE_UNSAFE.contains(plugin.getName().toLowerCase(java.util.Locale.ROOT));
     }
 
     private static boolean compute(final Plugin plugin) {
@@ -57,20 +71,26 @@ public final class PluginSafety {
         if (!(plugin instanceof JavaPlugin jp)) {
             return false;
         }
+        // either descriptor may carry the flag (a plugin can ship both)
         for (final String file : Arrays.asList("paper-plugin.yml", "plugin.yml")) {
             try (InputStream in = jp.getResource(file)) {
                 if (in == null) {
                     continue;
                 }
                 final Object root = new org.yaml.snakeyaml.Yaml().load(new InputStreamReader(in, StandardCharsets.UTF_8));
-                if (root instanceof Map<?, ?> map) {
-                    return Boolean.TRUE.equals(map.get("difflux-island-safe")) || (TRUST_FOLIA && Boolean.TRUE.equals(map.get("folia-supported")));
+                if (root instanceof Map<?, ?> map
+                        && (isTrue(map.get("difflux-island-safe")) || (TRUST_FOLIA && isTrue(map.get("folia-supported"))))) {
+                    return true;
                 }
             } catch (final Exception ignored) {
-                return false;
+                // unreadable descriptor: not island-safe
             }
         }
         return false;
+    }
+
+    private static boolean isTrue(final Object value) {
+        return Boolean.TRUE.equals(value) || (value instanceof String str && str.trim().equalsIgnoreCase("true"));
     }
 
     private static final ClassValue<Plugin> OWNER = new ClassValue<>() {

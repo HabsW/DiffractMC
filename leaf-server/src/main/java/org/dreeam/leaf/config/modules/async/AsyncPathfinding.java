@@ -11,7 +11,7 @@ public class AsyncPathfinding extends ConfigModule {
         return ConfigCategory.ASYNC.basePath() + ".async-pathfinding";
     }
 
-    public static boolean enabled = !diffract.Edition.HIGH; // Diffract - low edition only
+    public static boolean enabled = !diffract.Edition.ISLANDS; // Diffract - low edition only
     public static int asyncPathfindingMaxThreads = 0;
     public static int asyncPathfindingKeepalive = 0;
     public static int asyncPathfindingQueueSize = 0;

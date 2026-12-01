@@ -20,7 +20,7 @@ public class LeafVersionFetcher implements VersionFetcher {
 
     @Override
     public Component getVersionMessage() {
-        return Component.text("Diffract " + ServerBuildInfo.buildInfo().asString(ServerBuildInfo.StringRepresentation.VERSION_SIMPLE) + ". New versions: ")
+        return Component.text("Diffract " + diffract.DiffractVersion.VERSION + ", " + ServerBuildInfo.buildInfo().asString(ServerBuildInfo.StringRepresentation.VERSION_SIMPLE) + ". New versions: ")
             .append(Component.text(DOWNLOAD_PAGE, NamedTextColor.GREEN).clickEvent(ClickEvent.openUrl(DOWNLOAD_PAGE)));
     }
 }

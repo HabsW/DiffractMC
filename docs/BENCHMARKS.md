@@ -1,6 +1,7 @@
 # Diffract benchmarks
 
-All numbers come from one PC on one day (2026-11-30). Don't compare them with numbers from other machines.
+All numbers come from one PC, measured on 2026-11-30 unless a section says otherwise. Don't compare them with numbers
+from other machines or from the Difflux docs (other sessions, heap sizes and run lengths).
 
 ## Method
 
@@ -114,6 +115,16 @@ measured ticks. None of these plugins is island-safe, so every event they listen
 | Paper | 64.2 | 15.6 | 79.2 | 1.55 |
 | **Diffract high** | **22.8** | **20** | **30.4** | **1.73** |
 
+### 0.1.2 vs 0.1.1 (same session, idle desktop; spread 3 runs each, the others 2)
+
+| | 0.1.1 | 0.1.2 |
+|---|---|---|
+| crowd | 15.2 (15.1-15.3) | 15.8 (15.3-16.3) |
+| spread | 13.9 (13.7-14.1) | 13.9 (13.7-14.2) |
+| low2 | 15.2 | 15.3 |
+
+Crowd with the 12 plugins: 0.1.2 22.9 ms, Paper 65.7 ms. 30 minutes of crowd: no errors, live memory 2.2 to 2.3 GB.
+
 ### 0.1.1 vs 0.1.0 (2 runs each, same session, idle desktop)
 
 | | 0.1.0 | 0.1.1 |
@@ -124,7 +135,7 @@ measured ticks. None of these plugins is island-safe, so every event they listen
 ## What this means
 
 - Weak machines: Diffract low ticks as fast as Leaf with the same options and uses 9 to 11% less heap. Ticks are
-  30 to 35% shorter than Paper's. Leaf with all options is 9 to 11% faster, but those options change how the game
+  29 to 36% shorter than Paper's. Leaf with all options is 9 to 11% faster, but those options change how the game
   behaves.
 - Crowds: Diffract high is the only server that splits one busy area over several cores. Folia and Canvas keep a
   crowd in one region on one thread.
@@ -134,6 +145,9 @@ measured ticks. None of these plugins is island-safe, so every event they listen
 
 ## Behaviour tests
 
+- Timing (0.1.2): pistons, sticky pistons with 1 to 5 tick pulses, observers, TNT, falling sand and dispensers at five
+  sites, written down every tick for 120 ticks: 11,590 lines, both editions equal to Paper. The high edition of 0.1.1
+  and older differs in 2,320 of them (one tick late).
 - Redstone: hoppers, pistons, observers, water and redstone at six sites, 2,822 ticks, 217 counters vs Paper. Both
   editions: only the number of loose items differs, which also differs between two Paper runs.
 - Mob farm on a superflat world, 4,800 ticks: Diffract high 236, low 240 mobs from the farm, Paper 222-244.

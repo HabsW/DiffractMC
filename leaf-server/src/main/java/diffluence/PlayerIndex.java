@@ -36,8 +36,11 @@ import java.util.function.Predicate;
  * Off-thread calls, small player counts and any doubt fall back to the vanilla scan (I-8).
  */
 public final class PlayerIndex {
-    /** Bumped on any ServerPlayer position change and any level players-list change (main thread). */
-    public static long EPOCH;
+    /**
+     * Bumped on any ServerPlayer position change and any level players-list change. Volatile: on Difflux island threads
+     * bump and read it (a lost increment doesn't matter, the value still changes).
+     */
+    public static volatile long EPOCH;
     /** Unbounded nearest queries are answered from the index when the best is within this distance. */
     static final double UNBOUNDED_COVER = 128.0;
     static final int MIN_PLAYERS = 8;

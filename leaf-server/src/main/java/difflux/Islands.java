@@ -36,9 +36,10 @@ import org.slf4j.LoggerFactory;
  * vanilla's phase order (block ticks, fluid ticks, spawning, random ticks, block events, entities, block
  * entities) and in vanilla's order within each phase.
  *
- * <p>Nothing that one tick of these does reaches 128 blocks, except teleports, portals, commands and chunk loads;
- * those, and every plugin event that has listeners, run while every other island is stopped at a safepoint
- * ({@link #stopTheWorld}), so they see a quiescent world, as on Paper.
+ * <p>Island code reads and changes the world at most 64 blocks past its own cells (see {@link Reach}); whatever
+ * reaches further (teleports, portals, commands, chunk loads, long searches, big explosions, ...) and every plugin
+ * event that has listeners run while every other island is stopped at a safepoint ({@link #stopTheWorld}), so they
+ * see a quiescent world, as on Paper.
  *
  * <p>World-wide bookkeeping that entity add/remove triggers (tick list, tracker, navigation set, scoreboard,
  * add/remove events) is deferred to the end of the phase and replayed on the tick thread in island order.
@@ -55,9 +56,14 @@ public final class Islands {
     public static final int THREADS = Math.max(0, Integer.getInteger("difflux.islandThreads",
             Math.min(15, Runtime.getRuntime().availableProcessors() / 2 - 1)));
     /** Cell edge = 2^CELL_SHIFT chunks. */
-    static final int CELL_SHIFT = Integer.getInteger("difflux.islandCellShift", 3);
+    static final int CELL_SHIFT = Math.max(3, Math.min(8, Integer.getInteger("difflux.islandCellShift", 3))); // Reach assumes >= 3
     /** After a tick with fewer than two islands, use the serial Paper path for this many ticks. */
     static final int RECHECK_TICKS = 20;
+
+    /** Key of the cell (x, z) in {@code ServerLevel.diffluxCells}: x in the high, z in the low 32 bits. */
+    static long cellKey(final int cellX, final int cellZ) {
+        return ((long) cellX << 32) | (cellZ & 0xFFFFFFFFL);
+    }
 
     /** True while a parallel phase runs. */
     public static volatile boolean PARALLEL;
@@ -77,6 +83,8 @@ public final class Islands {
         int parent;
         Island island;
         ServerLevel level;
+        /** Pruned from the level's grid: chunk and entity caches must look the cell up again. */
+        boolean removed;
 
         Cell(final long key) {
             this.key = key;
@@ -99,8 +107,12 @@ public final class Islands {
         final ArrayList<TickingBlockEntity> tickers = new ArrayList<>();
         final List<TickingBlockEntity> removedTickers = java.util.Collections.synchronizedList(new ArrayList<>()); // checkerboard helpers add concurrently
         public final ArrayList<Mob> mobs = new ArrayList<>();
-        final ArrayList<Runnable> deferred = new ArrayList<>();
+        final ArrayList<Deferred> deferred = new ArrayList<>();
+        /** 0 = before the entity step, 1 = entity step started, 2 = block-entity step started. */
+        volatile int stage;
         int work;
+        /** A player whose mob cap this island's spawns count against is also in range of another spawning island. */
+        boolean sharesPlayers;
         Throwable failure;
         Ctx ctx;
         /** Only islands on the critical path split into a checkerboard (others keep their thread busy anyway). */
@@ -124,7 +136,31 @@ public final class Islands {
             return true;
         }
 
+        /** Block changes seen during a checkerboard sub-phase whose path check waits until the colour is done. */
+        private final ArrayList<BlockPos> pendingPathChecks = new ArrayList<>();
+
+        /** During a checkerboard sub-phase the path check for a changed block waits until the colour is done. */
+        public boolean deferPathCheck(final BlockPos pos) {
+            if (!this.checker) {
+                return false;
+            }
+            synchronized (this.pendingPathChecks) {
+                this.pendingPathChecks.add(pos.immutable());
+            }
+            return true;
+        }
+
         void runPendingNavigation() {
+            final ArrayList<BlockPos> checks;
+            synchronized (this.pendingPathChecks) {
+                checks = this.pendingPathChecks.isEmpty() ? null : new ArrayList<>(this.pendingPathChecks);
+                this.pendingPathChecks.clear();
+            }
+            if (checks != null) {
+                for (final BlockPos pos : checks) {
+                    this.level.diffluxUpdateNavigations(pos, this);
+                }
+            }
             final ArrayList<net.minecraft.world.entity.ai.navigation.PathNavigation> nav;
             synchronized (this.pendingNavigation) {
                 if (this.pendingNavigation.isEmpty()) {
@@ -133,7 +169,9 @@ public final class Islands {
                 nav = new ArrayList<>(this.pendingNavigation);
                 this.pendingNavigation.clear();
             }
-            for (final var n : new java.util.LinkedHashSet<>(nav)) {
+            final it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet<net.minecraft.world.entity.ai.navigation.PathNavigation> unique =
+                    new it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet<>(nav);
+            for (final var n : unique) {
                 n.recomputePath();
             }
         }
@@ -151,6 +189,122 @@ public final class Islands {
         /** {@code LevelTicks.willTickThisTick} inside the island: collected and not yet run. */
         public boolean willTick(final LevelTicks<?> ticks, final ScheduledTick<?> probe) {
             return (ticks == this.level.diffluxBlockTicks() ? this.blockTickSet : this.fluidTickSet).contains(probe);
+        }
+
+        /** Vanilla's handlingTick: true from the tick's start until the block events are done. */
+        public boolean handlingTick() {
+            return this.stage == 0;
+        }
+
+        private <T> void addLate(final ArrayList<T> list, final T item) {
+            if (this.checker) {
+                synchronized (list) {
+                    list.add(item);
+                }
+            } else {
+                list.add(item);
+            }
+        }
+    }
+
+    private record Deferred(long seq, Runnable task) {
+    }
+
+    private static final java.util.concurrent.atomic.AtomicLong DEFER_SEQ = new java.util.concurrent.atomic.AtomicLong();
+
+    /** The island whose cells contain chunk (chunkX, chunkZ) this tick; else the calling island if it is in the level. */
+    static Island islandAt(final ServerLevel level, final int chunkX, final int chunkZ) {
+        final Cell c = level.diffluxCells.get(cellKey(chunkX >> CELL_SHIFT, chunkZ >> CELL_SHIFT));
+        if (c != null && c.stamp == level.diffluxStamp && c.island != null) {
+            return c.island;
+        }
+        final Island cur = current();
+        return cur != null && cur.level == level ? cur : null;
+    }
+
+    /** LevelTicks.willTickThisTick during a parallel phase: asks the island that owns the position. */
+    public static boolean willTickThisTick(final LevelTicks<?> ticks, final BlockPos pos, final ScheduledTick<?> probe) {
+        final Island cur = current();
+        final Island is = islandAt(cur.level, pos.getX() >> 4, pos.getZ() >> 4);
+        return is != null && is.willTick(ticks, probe);
+    }
+
+    /** ServerLevel.isHandlingTick during a parallel phase (per island, as vanilla's flag per tick); null outside. */
+    public static Boolean handlingTick(final ServerLevel level) {
+        final Island is = current();
+        return is != null && is.level == level ? is.handlingTick() : null;
+    }
+
+    /**
+     * An entity started ticking during the parallel phase (spawned by a block tick, a random tick, natural spawning, a
+     * block event, ...). Vanilla adds it to the entity tick list at once, so it ticks this tick if that happens before
+     * the entity loop: the island that owns its position takes it if its entity step hasn't started.
+     */
+    public static void lateTickingEntity(final ServerLevel level, final Entity entity) {
+        final Island is = islandAt(level, entity.getBlockX() >> 4, entity.getBlockZ() >> 4);
+        if (is != null && is.stage == 0 && is.ctx != null && is.ctx.tickEntities) {
+            is.addLate(is.entities, entity);
+        }
+    }
+
+    /** A mob joined the level during the parallel phase: vanilla adds it to navigatingMobs at once. */
+    public static void lateMob(final ServerLevel level, final Mob mob) {
+        final Island is = islandAt(level, mob.getBlockX() >> 4, mob.getBlockZ() >> 4);
+        if (is != null) {
+            is.addLate(is.mobs, mob);
+        }
+    }
+
+    /**
+     * A block entity ticker was added during the parallel phase. Vanilla puts it straight into the ticker list unless
+     * the block-entity loop is running, so it ticks this tick if created before that loop (a piston's moving block
+     * from a block event, for example): the island that owns its position takes it if its block-entity step hasn't
+     * started. It also goes to the pending list, which keeps it for the next ticks.
+     */
+    public static void lateTicker(final ServerLevel level, final TickingBlockEntity ticker) {
+        final BlockPos pos = ticker.getPos();
+        final Island is = islandAt(level, pos.getX() >> 4, pos.getZ() >> 4);
+        if (is != null && is.stage < 2 && is.ctx != null && is.ctx.tickBlockEntities) {
+            is.addLate(is.tickers, ticker);
+        }
+    }
+
+    // ---------------------------------------------------------------- natural spawning across islands
+
+    /** True when natural spawning of this thread's island must run under the level's spawn lock ({@link #spawnLocked}). */
+    public static boolean mustLockSpawns() {
+        final Island is = PARALLEL ? current() : null;
+        return is != null && is.sharesPlayers && stopOwner != Thread.currentThread();
+    }
+
+    /**
+     * Natural spawning checks the per-player mob caps and then spawns a pack. Two islands near the same player must
+     * not interleave those steps (both would see room and overshoot the cap), so {@code body} runs under the level's
+     * spawn lock if such a player exists. A thread waiting for the lock still parks for a stop, so a lock holder that stops the world can't
+     * deadlock with it.
+     */
+    public static void spawnLocked(final java.util.concurrent.locks.ReentrantLock lock, final Runnable body) {
+        final Island is = PARALLEL ? current() : null;
+        if (is == null || !is.sharesPlayers || stopOwner == Thread.currentThread()) {
+            body.run();
+            return;
+        }
+        boolean interrupted = false;
+        while (true) {
+            try {
+                if (lock.tryLock(20, java.util.concurrent.TimeUnit.MICROSECONDS)) {
+                    break;
+                }
+            } catch (final InterruptedException e) {
+                interrupted = true;
+            }
+            safepoint();
+        }
+        try {
+            body.run();
+        } finally {
+            lock.unlock();
+            reinterrupt(interrupted);
         }
     }
 
@@ -182,14 +336,15 @@ public final class Islands {
         if (is == null || is.checker || is.level != level) {
             return false;
         }
-        final Cell c = level.diffluxCells.get(((long) (chunkX >> CELL_SHIFT) << 32) | ((chunkZ >> CELL_SHIFT) & 0xFFFFFFFFL));
+        final Cell c = level.diffluxCells.get(cellKey(chunkX >> CELL_SHIFT, chunkZ >> CELL_SHIFT));
         return c != null && c.stamp == level.diffluxStamp && c.island == is;
     }
 
     public static boolean owns(final ServerLevel level, final int minChunkX, final int minChunkZ, final int maxChunkX, final int maxChunkZ) {
-        for (int x = minChunkX; x <= maxChunkX; ++x) {
-            for (int z = minChunkZ; z <= maxChunkZ; ++z) {
-                if (!owns(level, x, z)) {
+        // ownership is per cell: one check per cell instead of per chunk
+        for (int x = minChunkX >> CELL_SHIFT, x1 = maxChunkX >> CELL_SHIFT; x <= x1; ++x) {
+            for (int z = minChunkZ >> CELL_SHIFT, z1 = maxChunkZ >> CELL_SHIFT; z <= z1; ++z) {
+                if (!owns(level, x << CELL_SHIFT, z << CELL_SHIFT)) {
                     return false;
                 }
             }
@@ -217,12 +372,13 @@ public final class Islands {
         if (is == null) {
             return false;
         }
+        final Deferred d = new Deferred(DEFER_SEQ.incrementAndGet(), r);
         if (is.checker) {
             synchronized (is.deferred) {
-                is.deferred.add(r);
+                is.deferred.add(d);
             }
         } else {
-            is.deferred.add(r);
+            is.deferred.add(d);
         }
         return true;
     }
@@ -270,34 +426,65 @@ public final class Islands {
             LOCK.notifyAll();
         }
         spinWhile(() -> stopRequested);
+        boolean interrupted = false;
         synchronized (LOCK) {
             while (stopRequested) {
-                waitLock();
+                interrupted |= waitLock();
             }
             running++;
         }
+        reinterrupt(interrupted);
     }
 
     private static void enter() {
+        if (stopOwner == Thread.currentThread()) {
+            return; // the stop owner is not counted as running (see stopTheWorld)
+        }
+        boolean interrupted = false;
         synchronized (LOCK) {
             while (stopRequested) {
-                waitLock();
+                interrupted |= waitLock();
             }
             running++;
         }
+        reinterrupt(interrupted);
     }
 
     private static void leave() {
+        if (stopOwner == Thread.currentThread()) {
+            return;
+        }
         synchronized (LOCK) {
             running--;
             LOCK.notifyAll();
         }
     }
 
-    private static void waitLock() {
+    /**
+     * Waits on LOCK (caller holds it); true if interrupted. The interrupt is restored only after the caller's loop
+     * ({@link #reinterrupt}): restoring it here would make the next wait() throw at once and spin holding the lock.
+     */
+    private static boolean waitLock() {
         try {
             LOCK.wait();
+            return false;
         } catch (final InterruptedException ignored) {
+            return true;
+        }
+    }
+
+    /** Waits on {@code monitor} (caller holds it); true if interrupted (see {@link #waitLock}). */
+    private static boolean waitOn(final Object monitor) {
+        try {
+            monitor.wait();
+            return false;
+        } catch (final InterruptedException ignored) {
+            return true;
+        }
+    }
+
+    private static void reinterrupt(final boolean interrupted) {
+        if (interrupted) {
             Thread.currentThread().interrupt();
         }
     }
@@ -318,35 +505,44 @@ public final class Islands {
                     .reduce((a, b) -> a + " < " + b).orElse("?"));
             STW_SITES.computeIfAbsent(site, k -> new java.util.concurrent.atomic.LongAdder()).increment();
         }
+        if (Reach.CHECK) {
+            Reach.checkNoMonitorsHeld();
+        }
+        boolean interrupted = false;
+        boolean owner = false;
         synchronized (LOCK) {
             running--;
             LOCK.notifyAll();
         }
-        spinWhile(() -> stopRequested);
-        synchronized (LOCK) {
-            while (stopRequested) {
-                waitLock();
-            }
-            stopRequested = true;
-            stopOwner = self;
-        }
-        spinWhile(() -> running > 0);
-        synchronized (LOCK) {
-            while (running > 0) {
-                waitLock();
-            }
-        }
         try {
+            spinWhile(() -> stopRequested);
+            synchronized (LOCK) {
+                while (stopRequested) {
+                    interrupted |= waitLock();
+                }
+                stopRequested = true;
+                stopOwner = self;
+                owner = true;
+            }
+            spinWhile(() -> running > 0);
+            synchronized (LOCK) {
+                while (running > 0) {
+                    interrupted |= waitLock();
+                }
+            }
             return op.get();
         } finally {
             synchronized (LOCK) {
-                stopRequested = false;
-                stopOwner = null;
+                if (owner) {
+                    stopRequested = false;
+                    stopOwner = null;
+                    stwCount++;
+                    stwNanos += System.nanoTime() - t0;
+                }
                 running++;
-                stwCount++;
-                stwNanos += System.nanoTime() - t0;
                 LOCK.notifyAll();
             }
+            reinterrupt(interrupted);
         }
     }
 
@@ -382,6 +578,15 @@ public final class Islands {
         final boolean tickBlockEntities;
         ArrayList<TickingBlockEntity> removedSerial;
 
+        /** Estimated work of this level's islands (Diffract: shares the island phase's time between worlds). */
+        public long work() {
+            long w = 0L;
+            for (final Island is : this.islands) {
+                w += is.work;
+            }
+            return w;
+        }
+
         Prepared(final ServerLevel level, final ArrayList<Island> islands, final boolean tickBlockEntities) {
             this.level = level;
             this.islands = islands;
@@ -413,17 +618,20 @@ public final class Islands {
     private static void workerLoop(final IslandThread self, final Semaphore start) {
         while (true) {
             start.acquireUninterruptibly();
-            final Job j = job;
+            runJob(self, job);
+        }
+    }
+
+    private static void runJob(final IslandThread self, final Job j) {
+        try {
+            enter();
             try {
-                enter();
-                try {
-                    runIslands(j, self);
-                } finally {
-                    leave();
-                }
+                runIslands(j, self);
             } finally {
-                j.done.countDown();
+                leave();
             }
+        } finally {
+            j.done.countDown();
         }
     }
 
@@ -441,6 +649,7 @@ public final class Islands {
             } catch (final Throwable t) {
                 is.failure = t;
             } finally {
+                resetThreadState(self);
                 if (self != null) {
                     self.island = null;
                 } else {
@@ -476,9 +685,7 @@ public final class Islands {
             if (is.checkerAllowed && HELPERS > 0 && is.spawnChunks.size() + is.randomChunks.size() >= CHECKER_MIN_CHUNKS) {
                 // Diffract - spawn attempts stay in list order on this thread: they share the per-player mob cap, and the
                 // checkerboard order moved natural spawns away from the chunks that Paper serves first (mob farms halved)
-                if (CHECKER_SPAWN) {
-                    checkerboard(is, is.spawnChunks, c -> (((long) (c.getPos().x() >> 1)) << 32) | ((c.getPos().z() >> 1) & 0xFFFFFFFFL), 1, c -> source.diffluxTickSpawningChunk(c, plan));
-                } else if (SPLIT_SPAWN && net.minecraft.world.level.NaturalSpawner.diffractCanSplit(level)) {
+                if (SPLIT_SPAWN && net.minecraft.world.level.NaturalSpawner.diffractCanSplit(level)) {
                     final ArrayList<LevelChunk> sc = is.spawnChunks;
                     final int n = sc.size();
                     final int[] masks = new int[n];
@@ -524,6 +731,7 @@ public final class Islands {
                 }
             }
         }
+        is.stage = 1; // vanilla clears handlingTick here; entities started from now on tick next tick
         if (ctx.tickEntities) {
             final TickRateManager trm = ctx.trm;
             final ArrayList<Entity> entities = is.entities;
@@ -537,8 +745,9 @@ public final class Islands {
                 }
             }
         }
+        is.stage = 2; // block-entity tickers added from now on tick next tick, as in vanilla's loop
         if (ctx.tickBlockEntities) {
-            final boolean runs = level.tickRateManager().runsNormally();
+            final boolean runs = ctx.trm.runsNormally();
             final ArrayList<TickingBlockEntity> tickers = is.tickers;
             if (is.checkerAllowed && HELPERS > 0 && tickers.size() >= CHECKER_MIN_BLOCK_ENTITIES) {
                 checkerboard(is, tickers, t -> (((long) (t.getPos().getX() >> ENTITY_CELL_SHIFT)) << 32) | ((t.getPos().getZ() >> ENTITY_CELL_SHIFT) & 0xFFFFFFFFL),
@@ -555,16 +764,16 @@ public final class Islands {
     // ---------------------------------------------------------------- checkerboard chunk ticks (crowd multicore)
 
     /**
-     * Helper threads for parallel phases inside one island. Chunk ticks (natural spawning, random ticks) reach at
-     * most ~20 blocks from their chunk (spawn packs) and read little beyond. So inside an island, chunks are grouped
-     * into 2x2-chunk sub-cells coloured in a 2x2 pattern; sub-cells of one colour are at least 32 blocks apart and
-     * tick in parallel, the four colours one after another. Order inside a sub-cell is the island's order.
+     * Helper threads for parallel phases inside one island (checkerboard): items are grouped into sub-areas coloured
+     * in a 2x2 pattern; sub-areas of one colour are one sub-area apart and tick in parallel, the four colours one after
+     * another, items inside a sub-area in the island's order. Random ticks use 2x2-chunk sub-areas, entities and block
+     * entities 4x4-chunk ones. What a sub-area may touch around itself is in {@link Reach}.
      */
-    public static final int HELPERS = Math.max(0, Integer.getInteger("difflux.helperThreads", THREADS));
+    public static final int HELPERS = ENABLED ? Math.max(0, Integer.getInteger("difflux.helperThreads", THREADS)) : 0;
     static final int CHECKER_MIN_CHUNKS = Integer.getInteger("difflux.checkerMinChunks", 64);
-    static final boolean CHECKER_SPAWN = Boolean.getBoolean("difflux.checkerSpawn"); // Diffract
-    static final boolean SPLIT_SPAWN = !"false".equals(System.getProperty("diffract.splitSpawn")); // Diffract
-    public static long checkerPhases;
+    static final boolean SPLIT_SPAWN = Boolean.parseBoolean(System.getProperty("diffract.splitSpawn", "true")); // Diffract
+    /** Checkerboard colour passes (island threads count concurrently). */
+    static final java.util.concurrent.atomic.LongAdder CHECKER_PHASES = new java.util.concurrent.atomic.LongAdder();
 
     @FunctionalInterface
     interface ChunkBody {
@@ -573,7 +782,7 @@ public final class Islands {
 
     static final int CHECKER_MIN_ENTITIES = Integer.getInteger("difflux.checkerMinEntities", 256);
     static final int CHECKER_MIN_BLOCK_ENTITIES = Integer.getInteger("difflux.checkerMinBlockEntities", 512);
-    /** Entity sub-cells are 4x4 chunks: one entity tick reaches less than 64 blocks except teleports (stopped). */
+    /** Entity and block-entity sub-areas are 2^6 = 64 blocks (4x4 chunks); reach limits in {@link Reach}. */
     static final int ENTITY_CELL_SHIFT = 6;
 
     private static final class SubPhase<T> {
@@ -663,21 +872,43 @@ public final class Islands {
 
     private static void helperLoop(final IslandThread self) {
         while (true) {
-            final SubPhase<?> sp;
             try {
-                sp = helperQueue.take();
-            } catch (final InterruptedException e) {
-                continue;
-            }
-            self.island = sp.island;
-            enter();
-            try {
-                sp.work();
-            } finally {
-                leave();
-                self.island = null;
+                helpWith(self, helperQueue.take());
+            } catch (final InterruptedException ignored) {
+                // keep serving
             }
         }
+    }
+
+    private static void helpWith(final IslandThread self, final SubPhase<?> sp) {
+        if (sp.next.get() >= sp.cells.size()) {
+            return; // the caller already took every item: don't wake up for nothing
+        }
+        self.island = sp.island;
+        enter();
+        try {
+            sp.work();
+        } finally {
+            leave();
+            resetThreadState(self);
+            self.island = null;
+        }
+    }
+
+    /** Per-thread scratch state back to its defaults after a unit of island work (also after an exception). */
+    private static void resetThreadState(final IslandThread self) {
+        if (self != null) {
+            self.resetState();
+        } else {
+            IslandRandom.resetMainOverride();
+            mainSubShift = -1;
+        }
+    }
+
+    /** @deprecated replaced by {@link Reach#mustStopMove}; kept so every patch of the series still compiles. */
+    @Deprecated
+    public static boolean farMove(final double fromX, final double fromZ, final double toX, final double toZ) {
+        return Math.abs(toX - fromX) > Reach.SHORT_MOVE || Math.abs(toZ - fromZ) > Reach.SHORT_MOVE;
     }
 
     /**
@@ -703,15 +934,13 @@ public final class Islands {
             helperQueue.offer(sp);
         }
         sp.work();
+        boolean interrupted = false;
         synchronized (sp) {
             while (sp.done < ranges.size()) {
-                try {
-                    sp.wait();
-                } catch (final InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
+                interrupted |= waitOn(sp);
             }
         }
+        reinterrupt(interrupted);
         if (sp.failure != null) {
             if (sp.failure instanceof RuntimeException re) {
                 throw re;
@@ -731,6 +960,18 @@ public final class Islands {
             body.run(0, n);
             return;
         }
+        // several threads inside one island: use the island's synchronized paths, as in a checkerboard
+        final boolean wasChecker = is.checker;
+        is.checker = true;
+        try {
+            flatForParallel(is, n, chunks, body);
+        } finally {
+            is.checker = wasChecker;
+        }
+        is.runPendingNavigation();
+    }
+
+    private static void flatForParallel(final Island is, final int n, final int chunks, final diffluence.Workers.RangeBody body) {
         ensureHelpers();
         final int step = (n + chunks - 1) / chunks;
         final ArrayList<ArrayList<int[]>> ranges = new ArrayList<>(chunks);
@@ -746,16 +987,14 @@ public final class Islands {
         sp.work();
         // wait for helpers without counting as running, so a stop-the-world can proceed meanwhile (as in checkerboard)
         leave();
+        boolean interrupted = false;
         synchronized (sp) {
             while (sp.done < ranges.size()) {
-                try {
-                    sp.wait();
-                } catch (final InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
+                interrupted |= waitOn(sp);
             }
         }
         enter();
+        reinterrupt(interrupted);
         if (sp.failure != null) {
             if (sp.failure instanceof RuntimeException re) throw re;
             if (sp.failure instanceof Error er) throw er;
@@ -827,18 +1066,22 @@ public final class Islands {
                 sp.work();
                 // wait for helpers without counting as running, so a stop-the-world can proceed meanwhile
                 leave();
+                boolean interrupted = false;
                 synchronized (sp) {
                     while (sp.done < cells.size()) {
-                        try {
-                            sp.wait();
-                        } catch (final InterruptedException ignored) {
-                            Thread.currentThread().interrupt();
-                        }
+                        interrupted |= waitOn(sp);
                     }
                 }
                 enter();
-                is.runPendingNavigation();
-                checkerPhases++;
+                reinterrupt(interrupted);
+                // between colours only this thread runs the island: deferred path work runs as island code
+                is.checker = false;
+                try {
+                    is.runPendingNavigation();
+                } finally {
+                    is.checker = true;
+                }
+                CHECKER_PHASES.increment();
                 if (sp.failure != null) {
                     if (sp.failure instanceof RuntimeException re) {
                         throw re;
@@ -864,7 +1107,7 @@ public final class Islands {
     private static ServerLevel lastLevel;
 
     private static int cell(final ServerLevel level, final int chunkX, final int chunkZ) {
-        final long key = ((long) (chunkX >> CELL_SHIFT) << 32) | ((chunkZ >> CELL_SHIFT) & 0xFFFFFFFFL);
+        final long key = cellKey(chunkX >> CELL_SHIFT, chunkZ >> CELL_SHIFT);
         final Cell last = lastCell;
         if (last != null && key == lastKey && lastLevel == level && last.stamp == level.diffluxStamp) {
             return last.index; // consecutive items are usually in the same cell
@@ -889,9 +1132,9 @@ public final class Islands {
     /** {@link #cell} for a chunk, with the cell object cached on the chunk (no hashing per tick). */
     private static int chunkCell(final ServerLevel level, final LevelChunk chunk) {
         Cell c = chunk.diffluxCell;
-        if (c == null) {
+        if (c == null || c.removed) {
             final int x = chunk.getPos().x(), z = chunk.getPos().z();
-            final long key = ((long) (x >> CELL_SHIFT) << 32) | ((z >> CELL_SHIFT) & 0xFFFFFFFFL);
+            final long key = cellKey(x >> CELL_SHIFT, z >> CELL_SHIFT);
             c = level.diffluxCells.get(key);
             if (c == null) {
                 c = new Cell(key);
@@ -911,9 +1154,9 @@ public final class Islands {
     /** {@link #cell} for an entity, with the cell cached on the entity (entities rarely change cells). */
     private static int entityCell(final ServerLevel level, final Entity e) {
         final int cx = e.getBlockX() >> 4, cz = e.getBlockZ() >> 4;
-        final long key = ((long) (cx >> CELL_SHIFT) << 32) | ((cz >> CELL_SHIFT) & 0xFFFFFFFFL);
+        final long key = cellKey(cx >> CELL_SHIFT, cz >> CELL_SHIFT);
         Cell c = e.diffluxCell;
-        if (c == null || c.key != key || c.level != level) {
+        if (c == null || c.removed || c.key != key || c.level != level) {
             c = level.diffluxCells.get(key);
             if (c == null) {
                 c = new Cell(key);
@@ -1009,7 +1252,7 @@ public final class Islands {
         boolean lastTicks = false;
         for (int i = 0, n0 = allTickers.size(); i < n0; ++i) {
             final TickingBlockEntity t = allTickers.get(i);
-            if (t.isRemoved()) {
+            if (t == null || t.isRemoved()) { // Paper's loop drops nulls too
                 removedSerial.add(t);
                 continue;
             }
@@ -1080,7 +1323,7 @@ public final class Islands {
                     if (dx == 0 && dz <= 0) {
                         continue; // each pair once
                     }
-                    final Cell o = level.diffluxCells.get(((long) (cl.x + dx) << 32) | ((cl.z + dz) & 0xFFFFFFFFL));
+                    final Cell o = level.diffluxCells.get(cellKey(cl.x + dx, cl.z + dz));
                     if (o != null && o.stamp == level.diffluxStamp) {
                         union(c, o.index);
                     }
@@ -1137,7 +1380,9 @@ public final class Islands {
             is.work += 2;
         }
         for (int i = 0; i < nEv; ++i) {
-            islands.get(islandOfCell[idx[n++]]).blockEvents.add(ev.get(i));
+            final Island is = islands.get(islandOfCell[idx[n++]]);
+            is.blockEvents.add(ev.get(i));
+            is.work += 1;
         }
         for (int i = 0; i < nEn; ++i) {
             final Island is = islands.get(islandOfCell[idx[n++]]);
@@ -1153,6 +1398,9 @@ public final class Islands {
             is.tickers.add(tickers.get(i));
             is.work += 1;
         }
+        if (nSp > 0 && islands.size() > 1) {
+            markSharedPlayers(level);
+        }
         final Ctx ctx = new Ctx(trm, tickPending, plan, runs, tickEntities, tickBlockEntities);
         for (final Island is : islands) {
             is.ctx = ctx;
@@ -1164,7 +1412,56 @@ public final class Islands {
         final Prepared prepared = new Prepared(level, islands, tickBlockEntities);
         prepared.removedSerial = removedSerial;
         prepared.cells = active.toArray(new Cell[0]);
+        active.clear();
+        lastCell = null;
+        lastLevel = null;
+        if ((level.diffluxStamp & (PRUNE_INTERVAL - 1)) == 0) {
+            pruneCells(level);
+        }
         return prepared;
+    }
+
+    /**
+     * A spawned mob counts for every player within that player's tick view distance (or 8 chunks without per-player
+     * caps). Islands that share such a player spawn under the level's lock ({@link #spawnLocked}). The margin covers
+     * the spread of a spawn pack and players that moved since the player map was updated.
+     */
+    private static void markSharedPlayers(final ServerLevel level) {
+        final int margin = 3;
+        for (final net.minecraft.server.level.ServerPlayer player : level.players()) {
+            final int r = Math.max(8, ca.spottedleaf.moonrise.common.PlatformHooks.get().getTickViewDistance(player)) + margin;
+            final int cx = player.getBlockX() >> 4, cz = player.getBlockZ() >> 4;
+            Island first = null;
+            for (int x = (cx - r) >> CELL_SHIFT, x1 = (cx + r) >> CELL_SHIFT; x <= x1; ++x) {
+                for (int z = (cz - r) >> CELL_SHIFT, z1 = (cz + r) >> CELL_SHIFT; z <= z1; ++z) {
+                    final Cell c = level.diffluxCells.get(cellKey(x, z));
+                    if (c == null || c.stamp != level.diffluxStamp || c.island == null || c.island == first || c.island.spawnChunks.isEmpty()) {
+                        continue;
+                    }
+                    if (first == null) {
+                        first = c.island;
+                    } else {
+                        first.sharesPlayers = true;
+                        c.island.sharesPlayers = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Cells unused for this many prepares are dropped from the grid (it would otherwise grow with every area visited). */
+    static final int PRUNE_INTERVAL = 1024;
+
+    private static void pruneCells(final ServerLevel level) {
+        final int stamp = level.diffluxStamp;
+        final var it = level.diffluxCells.values().iterator();
+        while (it.hasNext()) {
+            final Cell c = it.next();
+            if (stamp - c.stamp > PRUNE_INTERVAL) {
+                c.removed = true; // chunk and entity caches look the cell up again
+                it.remove();
+            }
+        }
     }
 
     /** Runs the islands of every prepared level together (one parallel phase across worlds). */
@@ -1172,7 +1469,11 @@ public final class Islands {
         final long r0 = System.nanoTime();
         final ArrayList<Island> all = new ArrayList<>();
         for (final Prepared p : levels) {
-            all.addAll(p.islands);
+            for (final Island is : p.islands) {
+                if (is.work > 0) { // a level with nothing to tick only has an empty placeholder island
+                    all.add(is);
+                }
+            }
         }
         final Island[] sorted = all.toArray(new Island[0]);
         Arrays.sort(sorted, (a, b) -> Integer.compare(b.work, a.work));
@@ -1186,7 +1487,7 @@ public final class Islands {
         if (mainThread == null) {
             mainThread = Thread.currentThread();
         }
-        final int workers = Math.min(THREADS, sorted.length - 1);
+        final int workers = Math.max(0, Math.min(THREADS, sorted.length - 1)); // no island may have work at all
         final Job j = new Job(sorted, workers);
         if (workers > 0) {
             ensurePool();
@@ -1219,7 +1520,7 @@ public final class Islands {
             PARALLEL = false;
             job = null;
         }
-        lastJointIslands = sorted.length;
+        lastJointIslands = sorted.length; // islands with work
         if (sorted.length >= 2) {
             parallelPhases++;
             islandSum += sorted.length;
@@ -1237,33 +1538,54 @@ public final class Islands {
         final ArrayList<Island> islands = p.islands;
         Throwable failure = null;
         final ArrayList<BlockEventData> requeue = new ArrayList<>();
-        for (final Island is : islands) {
-            final ArrayList<Runnable> d = is.deferred;
-            for (int i = 0; i < d.size(); ++i) {
-                d.get(i).run();
-            }
-            deferred += d.size();
-            requeue.addAll(is.rescheduleEvents);
-            requeue.addAll(is.blockEvents); // queued after the island's block-event phase: next tick, as in vanilla
-            if (failure == null && is.failure != null) {
-                failure = is.failure;
-            }
-        }
-        if (!requeue.isEmpty()) {
-            level.diffluxRequeueBlockEvents(requeue);
-        }
-        if (p.tickBlockEntities) {
-            final ReferenceOpenHashSet<TickingBlockEntity> removed = new ReferenceOpenHashSet<>();
-            if (p.removedSerial != null) {
-                removed.addAll(p.removedSerial);
-            }
+        try {
+            // deferred bookkeeping replays in the order it happened, across islands
+            final ArrayList<Deferred> all = new ArrayList<>();
             for (final Island is : islands) {
-                removed.addAll(is.removedTickers);
+                all.addAll(is.deferred);
+                requeue.addAll(is.rescheduleEvents);
+                requeue.addAll(is.blockEvents); // queued after the island's block-event phase: next tick, as in vanilla
+                if (failure == null && is.failure != null) {
+                    failure = is.failure;
+                }
             }
-            level.diffluxEndParallelBlockEntities(removed);
+            all.sort((a, b) -> Long.compare(a.seq(), b.seq()));
+            for (int i = 0; i < all.size(); ++i) {
+                try {
+                    all.get(i).task().run();
+                } catch (final Throwable t) {
+                    if (failure == null) {
+                        failure = t;
+                    }
+                }
+            }
+            deferred += all.size();
+        } finally {
+            if (!requeue.isEmpty()) {
+                level.diffluxRequeueBlockEvents(requeue);
+            }
+            if (p.tickBlockEntities) {
+                final ReferenceOpenHashSet<TickingBlockEntity> removed = new ReferenceOpenHashSet<>();
+                if (p.removedSerial != null) {
+                    removed.addAll(p.removedSerial);
+                }
+                for (final Island is : islands) {
+                    removed.addAll(is.removedTickers);
+                }
+                level.diffluxEndParallelBlockEntities(removed);
+            }
         }
-        level.diffluxLastIslands = islands.size();
-        if (islands.size() < 2 && lastJointIslands < 2) {
+        int working = 0;
+        Island lone = null;
+        for (final Island is : islands) {
+            if (is.work > 0) {
+                working++;
+                lone = is;
+            }
+        }
+        level.diffluxLastIslands = working;
+        // fewer than two islands: the serial Paper path is cheaper, unless the lone island is busy enough to split
+        if (working < 2 && lastJointIslands < 2 && (lone == null || !wouldSplit(lone))) {
             level.diffluxIslandRecheck = RECHECK_TICKS;
             serialPhases++;
         }
@@ -1279,6 +1601,11 @@ public final class Islands {
         }
     }
 
+    private static boolean wouldSplit(final Island is) {
+        return HELPERS > 0 && (is.spawnChunks.size() + is.randomChunks.size() >= CHECKER_MIN_CHUNKS
+                || is.entities.size() >= CHECKER_MIN_ENTITIES || is.tickers.size() >= CHECKER_MIN_BLOCK_ENTITIES);
+    }
+
     public static String stwSites() {
         final StringBuilder sb = new StringBuilder();
         STW_SITES.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum())).limit(15)
@@ -1291,7 +1618,7 @@ public final class Islands {
                 + " serialPhases=" + serialPhases + " avgIslands=" + String.format("%.2f", islandSum / (double) Math.max(1, parallelPhases))
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
-                + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + checkerPhases + " helpers=" + HELPERS
+                + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
                 + (Reach.CHECK ? " " + Reach.summary() : "");
     }
 }

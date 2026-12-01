@@ -12,7 +12,7 @@ import java.util.Locale;
  * <ul>
  * <li>{@code low}: old machines with 2-4 cores. One tick thread; Leaf's async pathfinding, async entity tracker and
  * async mob spawning use the spare core.</li>
- * <li>{@code high}: 6+ hardware threads. Far-apart areas and crowds tick on several cores (island threading); the
+ * <li>{@code high}: 5 or more hardware threads. Far-apart areas and crowds tick on several cores (island threading); the
  * async helpers that assume a single tick thread are off.</li>
  * </ul>
  *
@@ -22,6 +22,8 @@ import java.util.Locale;
 public final class Edition {
     public static final boolean HIGH;
     public static final String NAME;
+    /** High edition with at least one island thread: otherwise Leaf's one-tick-thread helpers keep their low defaults. */
+    public static final boolean ISLANDS;
 
     static {
         String edition = "auto";
@@ -31,7 +33,7 @@ public final class Edition {
                 Files.writeString(file, """
                         # Diffract edition: auto, low or high.
                         #   low   old machines, 2-4 cores: one tick thread, async helpers on the spare core
-                        #   high  6+ threads: far-apart areas and crowds tick on several cores
+                        #   high  5+ threads: far-apart areas and crowds tick on several cores
                         #   auto  low on 4 or fewer hardware threads, otherwise high
                         edition: auto
                         """, StandardCharsets.UTF_8);
@@ -40,7 +42,7 @@ public final class Edition {
                 final int hash = line.indexOf('#');
                 if (hash >= 0) line = line.substring(0, hash);
                 line = line.trim();
-                if (line.startsWith("edition:")) edition = line.substring("edition:".length()).trim();
+                if (line.startsWith("edition:")) edition = line.substring("edition:".length()).trim().replace("\"", "").replace("'", "");
             }
         } catch (final IOException | RuntimeException e) {
             System.err.println("[Diffract] could not read diffract.yml: " + e);
@@ -50,10 +52,16 @@ public final class Edition {
         HIGH = switch (edition) {
             case "high" -> true;
             case "low" -> false;
-            default -> threads > 4;
+            case "auto" -> threads > 4;
+            default -> {
+                System.err.println("[Diffract] unknown edition '" + edition + "' in diffract.yml or -Ddiffract.edition, using auto");
+                yield threads > 4;
+            }
         };
+        ISLANDS = HIGH && Boolean.parseBoolean(System.getProperty("difflux.islands", "true"))
+                && Integer.getInteger("difflux.islandThreads", Math.min(15, threads / 2 - 1)) > 0;
         NAME = HIGH ? "high" : "low";
-        System.out.println("[Diffract] edition " + NAME + " (" + edition + ", " + threads + " hardware threads)");
+        System.out.println("[Diffract] " + DiffractVersion.VERSION + ", edition " + NAME + " (" + edition + ", " + threads + " hardware threads)");
     }
 
     private Edition() {
@@ -65,6 +73,7 @@ public final class Edition {
             return;
         }
         final StringBuilder off = new StringBuilder();
+        if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) { org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled = false; off.append(" parallel-world-ticking"); }
         if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) { org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled = false; off.append(" sleeping-block-entity"); }
         if (org.dreeam.leaf.config.modules.opt.OptimizeMobSpawning.enabled) { org.dreeam.leaf.config.modules.opt.OptimizeMobSpawning.enabled = false; off.append(" optimize-mob-spawning"); }
         if (org.dreeam.leaf.config.modules.opt.OptimizeRandomTick.enabled) { org.dreeam.leaf.config.modules.opt.OptimizeRandomTick.enabled = false; off.append(" optimize-random-tick"); }

@@ -82,7 +82,7 @@ if [[ -n "${RUN_FILES:-}" ]]; then
   IFS=',' read -ra _rf <<< "$RUN_FILES"
   for kv in "${_rf[@]}"; do mkdir -p "$(dirname "$RUN/${kv%%=*}")"; cp -r --reflink=auto "${kv#*=}" "$RUN/${kv%%=*}"; done
 fi
-df -h /home | tail -1 | awk '{print "disk free before: "$4}'
+df -h . | tail -1 | awk '{print "disk free before: "$4}'
 
 if [[ "${GC:-g1}" == zgc ]]; then
   GCFLAGS=(-XX:+UseZGC -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem)
@@ -167,7 +167,7 @@ fi
 if [[ "${KEEP_WORLD:-0}" != 1 ]]; then
   find "$RUN" -mindepth 1 -maxdepth 1 ! -name out -exec rm -rf {} +
 fi
-df -h /home | tail -1 | awk '{print "disk free after: "$4}'
+df -h . | tail -1 | awk '{print "disk free after: "$4}'
 if [[ -f "$OUT/summary.json" ]]; then
   python3 -c "import json,sys,os; d=json.load(open(sys.argv[1])); h=os.path.join(os.path.dirname(sys.argv[1]),'host-summary.json'); hs=json.load(open(h)) if os.path.exists(h) else {}; print(' '.join(f'{k}={d[k]}' for k in ['meanMs','p50Ms','p99Ms','p999Ms','maxMs','tps','mainThreadCpuUtil','processCpuCores','gcCount','players']), 'ents=%d' % d['samples'][0]['entities'], 'foreign=%s mhz=%s' % (hs.get('foreignCoresMean'), hs.get('mhzMean')))" "$OUT/summary.json"
   echo "OUT=$OUT"; exit 0

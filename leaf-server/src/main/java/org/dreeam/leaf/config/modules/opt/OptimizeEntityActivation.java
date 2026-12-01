@@ -11,7 +11,7 @@ public class OptimizeEntityActivation extends ConfigModule {
     }
 
     @Experimental
-    public static boolean enabled = !diffract.Edition.HIGH; // Diffract - low edition on (passed the redstone and natural tests)
+    public static boolean enabled = !diffract.Edition.ISLANDS; // Diffract - low edition on (passed the redstone and natural tests)
 
     @Override
     public void onLoaded() {
