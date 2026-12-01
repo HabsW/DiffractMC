@@ -12,13 +12,14 @@ engine from [Difflux](https://github.com/HabsW/DiffluxMC).
 
 ## Download
 
-**[Download diffract-26.3-0.1.2.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.2/diffract-26.3-0.1.2.jar)**
+**[Download diffract-26.3-0.1.3.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.3/diffract-26.3-0.1.3.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffractMC/releases).
 
 This is an early version. Back up your worlds and try it on a test copy first.
 
-Update from any older version. Before 0.1.2 the high edition ran pistons, TNT and falling blocks one tick late
+Update from any older version. Before 0.1.3 the high edition could freeze with a plugin that listens to statistic
+changes. Before 0.1.2 the high edition ran pistons, TNT and falling blocks one tick late
 compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could read blocks from the wrong chunk.
 
 ## Install
@@ -28,7 +29,7 @@ compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could 
 3. Start it like Paper, or use [start.sh](start.sh), which picks the GC flags (set `MEMORY=` for the heap):
 
 ```
-java -Xms1G -Xmx2G -jar diffract-26.3-0.1.2.jar --nogui
+java -Xms1G -Xmx2G -jar diffract-26.3-0.1.3.jar --nogui
 ```
 
 Worlds, plugins and Paper configs work as they are. Diffract turns on some of Leaf's options by default. If you
@@ -115,7 +116,7 @@ Most settings are Leaf's, in `config/leaf-global.yml`. Diffract adds a few JVM f
 |---|---|---|
 | `-Ddiffract.edition=low` | auto | edition (or set it in `diffract.yml`) |
 | `-Ddifflux.islands=false` | on in high | turn multicore ticking off |
-| `-Ddifflux.islandThreads=N` | CPU threads/2 - 1, max 15 | island threads besides the main thread |
+| `-Ddifflux.islandThreads=N` | CPU cores - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.helperThreads=N` | same as island threads | threads that split crowds |
 | `-Ddifflux.islandSafePlugins=A,B` | | plugins whose listeners may run in parallel |
 | `-Ddifflux.trustFoliaPlugins=true` | off | plugins with `folia-supported: true` count as island-safe |
@@ -125,7 +126,8 @@ Plugins marked `difflux-island-safe: true` run their listeners in parallel in th
 plugins, and custom mob goals from plugins, run with the other areas paused, like on Paper. `folia-supported: true`
 alone doesn't count, because such a plugin finds no Folia classes and may use code written for one thread
 (`-Ddifflux.trustFoliaPlugins=true` changes that). Not supported on the high edition: plugins that inject their
-own ticking or mob AI into Minecraft's internals (NMS).
+own tick loops into Minecraft's internals (NMS). Custom entities, goals and brain behaviours from plugins are fine:
+they run with the other areas paused.
 
 Tested on both editions with LuckPerms, EssentialsX, WorldEdit, WorldGuard, CoreProtect, ViaVersion, Chunky,
 PlaceholderAPI, Multiverse, GriefPrevention, DecentHolograms and TAB: same errors and warnings as on Paper. With

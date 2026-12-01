@@ -119,6 +119,63 @@ public final class PluginSafety {
         return p == null || !islandSafe(p);
     }
 
+    // ---------------------------------------------------------------- plugin code outside events
+
+    /** True for classes loaded by a plugin (custom entities, NMS goals and behaviours). */
+    private static final ClassValue<Plugin> PLUGIN_CLASS = new ClassValue<>() {
+        @Override
+        protected Plugin computeValue(final Class<?> type) {
+            try {
+                return JavaPlugin.getProvidingPlugin(type);
+            } catch (final Throwable t) {
+                return null;
+            }
+        }
+    };
+
+    /** True for a class loaded by a plugin that is not island-safe. */
+    public static boolean isUnsafePluginClass(final Class<?> type) {
+        final Plugin p = PLUGIN_CLASS.get(type);
+        return p != null && !islandSafe(p);
+    }
+
+    /**
+     * Plugin code that island code reaches through Minecraft's own classes (a custom entity class, a goal or brain
+     * behaviour added through NMS): true when it must run with the world stopped.
+     */
+    public static boolean mustStopForClass(final Class<?> type) {
+        final Plugin p = PLUGIN_CLASS.get(type);
+        return p != null && Islands.mustStop() && (Islands.mustStopChecker() || !islandSafe(p)); // only classes loaded by a plugin
+    }
+
+    // ---------------------------------------------------------------- pauses per plugin
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.LongAdder> PAUSES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** An event stopped the world for these listeners: counts one pause for each plugin that isn't island-safe. */
+    public static void countPause(final RegisteredListener[] listeners) {
+        Plugin last = null;
+        for (final RegisteredListener l : listeners) {
+            final Plugin p = l.getPlugin();
+            if (p != last && p.isEnabled() && !islandSafe(p)) {
+                PAUSES.computeIfAbsent(p.getName(), k -> new java.util.concurrent.atomic.LongAdder()).increment();
+                last = p;
+            }
+        }
+    }
+
+    /** " pausesByPlugin=A:n,B:m" for the plugins whose listeners stopped the world most, or "". */
+    public static String pauseSummary() {
+        if (PAUSES.isEmpty()) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder(" pausesByPlugin=");
+        PAUSES.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum())).limit(8)
+                .forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue().sum()).append(','));
+        sb.setLength(sb.length() - 1);
+        return sb.toString();
+    }
+
     /** True when every enabled listener belongs to an island-safe plugin. */
     public static boolean allIslandSafe(final RegisteredListener[] listeners) {
         for (final RegisteredListener l : listeners) {

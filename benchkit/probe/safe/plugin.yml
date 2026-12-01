@@ -1,0 +1,6 @@
+name: DiffluxProbeSafe
+version: 1.0
+main: difflux.probe.SafePlugin
+api-version: '26.3'
+difflux-island-safe: true
+description: "Test only. Island-safe listener that takes a shared lock and fires an event a normal plugin listens to."

@@ -115,6 +115,31 @@ measured ticks. None of these plugins is island-safe, so every event they listen
 | Paper | 64.2 | 15.6 | 79.2 | 1.55 |
 | **Diffract high** | **22.8** | **20** | **30.4** | **1.73** |
 
+### 0.1.3 vs 0.1.2 (same session, 2 runs each, 2026-12-01)
+
+| | 0.1.2 | 0.1.3 |
+|---|---|---|
+| crowd | 16.1 (16.0-16.3) | 16.6 (15.8-17.3) |
+| spread | 15.2 (14.4-16.0) | 15.0 (14.3-15.7) |
+| low2 | 16.6 (16.5-16.6) | 16.4 (16.2-16.5) |
+
+### crowd with 40 plugins (0.1.3, 2 runs each, 2026-12-01)
+
+The 12 plugins above plus BlueMap, DiscordSRV, Geyser, Skript, FancyNpcs, FancyHolograms, SkinsRestorer, Simple
+Voice Chat, Multiverse-Inventories, ViaBackwards, ViaRewind, PacketEvents, LifeStealZ, VeinMiner, InvSee++, TabTPS
+and 12 smaller ones. 2,400 measured ticks.
+
+| | mean tick | TPS | p99 | CPU cores |
+|---|---|---|---|---|
+| Paper 26.3-273 | 120.5 | 8.3 | 140.9 | 1.58 |
+| **Diffract high** | **47.2** | **19.9** | **63.6** | **3.00** |
+
+All 40 loaded and logged the same errors as on Paper (2 lines about missing config). WorldGuard and
+Multiverse-Core caused almost all pauses (about 2,000 each per tick). 0.1.2 ran the same set at 49.7 ms (1 run).
+
+30 minutes of crowd on 0.1.3 (high): no errors, 14.3 ms, live memory 2.1 GB after the first minutes and 2.2 GB at the
+end.
+
 ### 0.1.2 vs 0.1.1 (same session, idle desktop; spread 3 runs each, the others 2)
 
 | | 0.1.1 | 0.1.2 |
@@ -147,10 +172,15 @@ Crowd with the 12 plugins: 0.1.2 22.9 ms, Paper 65.7 ms. 30 minutes of crowd: no
 
 - Timing (0.1.2): pistons, sticky pistons with 1 to 5 tick pulses, observers, TNT, falling sand and dispensers at five
   sites, written down every tick for 120 ticks: 11,590 lines, both editions equal to Paper. The high edition of 0.1.1
-  and older differs in 2,320 of them (one tick late).
+  and older differs in 2,320 of them (one tick late). 0.1.3: both editions still equal.
+- Plugins that are not island-safe (0.1.3, high edition): 100 players, one island-safe plugin that fires its own event
+  while holding a lock, one normal plugin that listens to it and to statistic changes and adds an NMS goal to every
+  mob. 86,886 events and 742 statistic events in 1,800 ticks, the plugin's goal never ran on two threads at once, no
+  hang. 0.1.2 froze on the same test.
 - Redstone: hoppers, pistons, observers, water and redstone at six sites, 2,822 ticks, 217 counters vs Paper. Both
   editions: only the number of loose items differs, which also differs between two Paper runs.
-- Mob farm on a superflat world, 4,800 ticks: Diffract high 236, low 240 mobs from the farm, Paper 222-244.
+- Mob farm on a superflat world, 4,800 ticks: Diffract high 236, low 240 mobs from the farm, Paper 222-244. 0.1.3
+  high, 4 runs: 204-241, Paper 206-244 in the same session.
 - Natural world, 10 players, 3,600 ticks, 3 runs per edition: every counter with 100 or more events (spawns and
   despawns per mob type, crop growth, chunk loads, hopper moves) within 15% of Paper's range over six runs.
 - Memory: live heap after full GCs while players explore new chunks for 9 minutes: Diffract high +92 MB, Paper
@@ -159,7 +189,8 @@ Crowd with the 12 plugins: 0.1.2 22.9 ms, Paper 65.7 ms. 30 minutes of crowd: no
   world, the 12 plugins, the redstone test and the mob farm. No access past the limits and no errors. The same
   check on the first 0.1.1 build found island threads reading other chunks through a chunk cache from Leaf that is
   only safe on the main thread; fixed before release. Redstone: only loose items differ from Paper; mob farm 230
-  natural spawns, Paper 228 in the same session.
+  natural spawns, Paper 228 in the same session. 0.1.3: the same set with nothing past the limits, no write that
+  needed a pause, no errors.
 - Soak: 30 minutes with 100 players (high) and 10 players on 2 weak cores (low), no errors. Live heap of the high
   edition after the first minutes: 2,053 MB, after 30 minutes 2,258 MB.
 

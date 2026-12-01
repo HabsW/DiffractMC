@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 14:05:57 +0100
+Subject: [PATCH] Diffract: count pauses per plugin
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 68c09828181c5eac5394f8bcdaa12a111579c57e..22c8c668b3b5d3a00dae8031f957d7d02b60b3a5 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -47,6 +47,7 @@ class PaperEventManager {
+         // Difflux start - plugin listeners run with every other island stopped, so they see the world as on Paper
+         if (listeners.length > 0 && difflux.Islands.mustStop()
+             && (difflux.Islands.mustStopChecker() || !difflux.PluginSafety.allIslandSafe(listeners))) { // island-safe plugins run inline (not inside a checkerboard sub-phase)
++            difflux.PluginSafety.countPause(listeners);
+             difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
+             return;
+         }

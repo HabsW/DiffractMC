@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.3 (Leaf 26.3, Paper 26.3)
+
+- High edition, fixed a possible freeze: a plugin listening to statistic changes could stop the world while another
+  island waited for the same player's statistics (since 0.1.2)
+- High edition: a pause can no longer deadlock on a lock held by the thread that pauses the world
+- High edition: custom entities, goals, brain behaviours and sensors that plugins add through NMS run with the other
+  islands paused; block writes and entities added past an island's limit too (logged once)
+- High edition: if an island fails, the others stop at their next safe point before the crash, as Paper does
+- High edition: island threads default to CPU cores - 1 (Linux counts cores); island and helper threads share the
+  cores; waiting threads spin about as long as recent pauses; phantoms, patrols, cats and traders tick the same tick
+- The shutdown log names the plugins that paused the world most
+- About the same speed as 0.1.2: crowd 16.6 ms (0.1.2: 16.1), spread 15.0 ms (15.2), low2 16.4 ms (16.6). Crowd
+  with 40 plugins: 47.2 ms, Paper 120.5 ms
+
 ## 0.1.2 (Leaf 26.3, Paper 26.3)
 
 - High edition, fixed timing: pistons, TNT, falling blocks and other things created during a tick were one tick late,

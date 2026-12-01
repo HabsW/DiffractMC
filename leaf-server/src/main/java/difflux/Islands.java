@@ -53,8 +53,7 @@ public final class Islands {
     public static final boolean ENABLED = !diffluence.DiffluenceConfig.DISABLE_ALL
             && Boolean.parseBoolean(System.getProperty("difflux.islands", String.valueOf(diffract.Edition.HIGH))); // Diffract - high edition
     /** Island worker threads in addition to the tick thread. */
-    public static final int THREADS = Math.max(0, Integer.getInteger("difflux.islandThreads",
-            Math.min(15, Runtime.getRuntime().availableProcessors() / 2 - 1)));
+    public static final int THREADS = Math.max(0, Integer.getInteger("difflux.islandThreads", Cpu.defaultIslandThreads()));
     /** Cell edge = 2^CELL_SHIFT chunks. */
     static final int CELL_SHIFT = Math.max(3, Math.min(8, Integer.getInteger("difflux.islandCellShift", 3))); // Reach assumes >= 3
     /** After a tick with fewer than two islands, use the serial Paper path for this many ticks. */
@@ -393,14 +392,20 @@ public final class Islands {
     private static volatile int running;
     private static volatile boolean stopRequested;
     static volatile Thread stopOwner;
-    /** Spin before blocking when parking or waiting for a stop (most stops last a few microseconds). */
+    /** Longest spin before blocking when parking or waiting for a stop. */
     static final long SPIN_NANOS = Long.getLong("difflux.stwSpinNanos", 50_000L);
+    /** Average stop length (updated under LOCK): parked threads spin about that long, never more than SPIN_NANOS. */
+    private static volatile long avgStopNanos = 5_000L;
 
     private static void spinWhile(final java.util.function.BooleanSupplier cond) {
-        if (SPIN_NANOS <= 0 || !cond.getAsBoolean()) {
+        spinWhile(cond, SPIN_NANOS);
+    }
+
+    private static void spinWhile(final java.util.function.BooleanSupplier cond, final long maxNanos) {
+        if (maxNanos <= 0 || !cond.getAsBoolean()) {
             return;
         }
-        final long deadline = System.nanoTime() + SPIN_NANOS;
+        final long deadline = System.nanoTime() + maxNanos;
         int n = 0;
         while (cond.getAsBoolean()) {
             Thread.onSpinWait();
@@ -415,7 +420,24 @@ public final class Islands {
         if (stopRequested) {
             park();
         }
+        if (abort) {
+            throw ABORTED;
+        }
     }
+
+    /**
+     * Set when an island fails: the other islands stop at their next safepoint, as Paper's tick stops at the error,
+     * and the failure is thrown after the phase (the server crashes as it would on Paper).
+     */
+    private static volatile boolean abort;
+
+    private static final class IslandAbort extends RuntimeException {
+        IslandAbort() {
+            super("island phase aborted after a failure in another island", null, false, false);
+        }
+    }
+
+    private static final IslandAbort ABORTED = new IslandAbort();
 
     private static void park() {
         synchronized (LOCK) {
@@ -425,7 +447,7 @@ public final class Islands {
             running--;
             LOCK.notifyAll();
         }
-        spinWhile(() -> stopRequested);
+        spinWhile(() -> stopRequested, Math.min(SPIN_NANOS, 2 * avgStopNanos));
         boolean interrupted = false;
         synchronized (LOCK) {
             while (stopRequested) {
@@ -514,6 +536,8 @@ public final class Islands {
             running--;
             LOCK.notifyAll();
         }
+        REQUESTERS.add(self.threadId());
+        long t1 = t0;
         try {
             spinWhile(() -> stopRequested);
             synchronized (LOCK) {
@@ -524,25 +548,69 @@ public final class Islands {
                 stopOwner = self;
                 owner = true;
             }
+            REQUESTERS.remove(self.threadId());
             spinWhile(() -> running > 0);
             synchronized (LOCK) {
                 while (running > 0) {
-                    interrupted |= waitLock();
+                    // a thread blocked on a monitor this thread (or another waiting requester) holds can't move until the
+                    // stop is over: it counts as parked, so a stop requested while holding a lock can't deadlock
+                    if (running <= blockedBehindStop(self)) {
+                        break;
+                    }
+                    interrupted |= waitLock(1L);
                 }
             }
+            t1 = System.nanoTime();
             return op.get();
         } finally {
+            REQUESTERS.remove(self.threadId());
             synchronized (LOCK) {
                 if (owner) {
                     stopRequested = false;
                     stopOwner = null;
                     stwCount++;
-                    stwNanos += System.nanoTime() - t0;
+                    final long now = System.nanoTime();
+                    stwNanos += now - t0;
+                    avgStopNanos += ((now - t1) - avgStopNanos) / 16;
                 }
                 running++;
                 LOCK.notifyAll();
             }
             reinterrupt(interrupted);
+        }
+    }
+
+    /** Threads that run island work (island workers, helpers, the tick thread): checked for monitor deadlocks. */
+    static final java.util.Set<Thread> PARTICIPANTS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Threads waiting in stopTheWorld for another thread's stop to end. */
+    private static final java.util.Set<Long> REQUESTERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.lang.management.ThreadMXBean MX = java.lang.management.ManagementFactory.getThreadMXBean();
+
+    /** Participants BLOCKED on a monitor owned by {@code owner} or by a thread waiting to stop the world. */
+    private static int blockedBehindStop(final Thread owner) {
+        int n = 0;
+        for (final Thread t : PARTICIPANTS) {
+            if (t == owner || t.getState() != Thread.State.BLOCKED) {
+                continue;
+            }
+            final java.lang.management.ThreadInfo info = MX.getThreadInfo(t.threadId());
+            if (info == null || info.getLockInfo() == null || info.getLockInfo().getIdentityHashCode() == System.identityHashCode(LOCK)) {
+                continue; // parked threads re-entering LOCK are not running
+            }
+            final long lockOwner = info.getLockOwnerId();
+            if (lockOwner == owner.threadId() || REQUESTERS.contains(lockOwner)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static boolean waitLock(final long millis) {
+        try {
+            LOCK.wait(millis);
+            return false;
+        } catch (final InterruptedException ignored) {
+            return true;
         }
     }
 
@@ -554,6 +622,13 @@ public final class Islands {
     }
 
     // ---------------------------------------------------------------- worker pool
+
+    /**
+     * Island workers, the tick thread (while it runs islands) and helpers hold a slot while they work, so together they
+     * never use more hardware threads than this; helpers fill the slots of workers that are idle or waiting.
+     */
+    static final int SLOTS = Math.max(THREADS + 1, Cpu.THREADS - 1);
+    private static final Semaphore CPU_SLOTS = new Semaphore(SLOTS);
 
     private static IslandThread[] threads;
     private static Semaphore[] starts;
@@ -611,6 +686,7 @@ public final class Islands {
             final IslandThread[] self = new IslandThread[1];
             self[0] = new IslandThread(() -> workerLoop(self[0], start), "Difflux Island #" + (i + 1));
             threads[i] = self[0];
+            PARTICIPANTS.add(self[0]);
             threads[i].start();
         }
     }
@@ -624,11 +700,16 @@ public final class Islands {
 
     private static void runJob(final IslandThread self, final Job j) {
         try {
-            enter();
+            CPU_SLOTS.acquireUninterruptibly();
             try {
-                runIslands(j, self);
+                enter();
+                try {
+                    runIslands(j, self);
+                } finally {
+                    leave();
+                }
             } finally {
-                leave();
+                CPU_SLOTS.release();
             }
         } finally {
             j.done.countDown();
@@ -647,7 +728,10 @@ public final class Islands {
             try {
                 tickIsland(is, is.ctx);
             } catch (final Throwable t) {
-                is.failure = t;
+                if (t != ABORTED) {
+                    is.failure = t;
+                    abort = true;
+                }
             } finally {
                 resetThreadState(self);
                 if (self != null) {
@@ -818,9 +902,12 @@ public final class Islands {
                     }
                 } catch (final Throwable t) {
                     synchronized (this) {
-                        if (this.failure == null) {
+                        if (this.failure == null || this.failure == ABORTED) {
                             this.failure = t;
                         }
+                    }
+                    if (t != ABORTED && this.island != null) {
+                        abort = true;
                     }
                 } finally {
                     if (this.keys != null) {
@@ -864,6 +951,7 @@ public final class Islands {
             for (int i = 0; i < HELPERS; ++i) {
                 final IslandThread[] self = new IslandThread[1];
                 self[0] = new IslandThread(() -> helperLoop(self[0]), "Difflux Helper #" + (i + 1));
+                PARTICIPANTS.add(self[0]);
                 self[0].start();
             }
             helpersStarted = true;
@@ -885,13 +973,18 @@ public final class Islands {
             return; // the caller already took every item: don't wake up for nothing
         }
         self.island = sp.island;
-        enter();
+        CPU_SLOTS.acquireUninterruptibly();
         try {
-            sp.work();
+            enter();
+            try {
+                sp.work();
+            } finally {
+                leave();
+                resetThreadState(self);
+                self.island = null;
+            }
         } finally {
-            leave();
-            resetThreadState(self);
-            self.island = null;
+            CPU_SLOTS.release();
         }
     }
 
@@ -1064,14 +1157,16 @@ public final class Islands {
                     helperQueue.offer(sp);
                 }
                 sp.work();
-                // wait for helpers without counting as running, so a stop-the-world can proceed meanwhile
+                // wait for helpers without counting as running (a stop can proceed) and without a CPU slot (helpers take it)
                 leave();
+                CPU_SLOTS.release();
                 boolean interrupted = false;
                 synchronized (sp) {
                     while (sp.done < cells.size()) {
                         interrupted |= waitOn(sp);
                     }
                 }
+                CPU_SLOTS.acquireUninterruptibly();
                 enter();
                 reinterrupt(interrupted);
                 // between colours only this thread runs the island: deferred path work runs as island code
@@ -1487,6 +1582,8 @@ public final class Islands {
         if (mainThread == null) {
             mainThread = Thread.currentThread();
         }
+        PARTICIPANTS.add(mainThread);
+        abort = false;
         final int workers = Math.max(0, Math.min(THREADS, sorted.length - 1)); // no island may have work at all
         final Job j = new Job(sorted, workers);
         if (workers > 0) {
@@ -1498,11 +1595,16 @@ public final class Islands {
             for (int w = 0; w < workers; ++w) {
                 starts[w].release();
             }
-            enter();
+            CPU_SLOTS.acquireUninterruptibly();
             try {
-                runIslands(j, null);
+                enter();
+                try {
+                    runIslands(j, null);
+                } finally {
+                    leave();
+                }
             } finally {
-                leave();
+                CPU_SLOTS.release();
             }
             boolean interrupted = false;
             while (true) {
@@ -1519,6 +1621,7 @@ public final class Islands {
         } finally {
             PARALLEL = false;
             job = null;
+            abort = false; // a failure is thrown by finish()
         }
         lastJointIslands = sorted.length; // islands with work
         if (sorted.length >= 2) {
@@ -1619,6 +1722,7 @@ public final class Islands {
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
                 + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
-                + (Reach.CHECK ? " " + Reach.summary() : "");
+                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000
+                + PluginSafety.pauseSummary() + (Reach.CHECK || !Reach.VIOLATIONS.isEmpty() ? " " + Reach.summary() : "");
     }
 }

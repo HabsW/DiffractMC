@@ -1,0 +1,6 @@
+name: DiffluxProbeUnsafe
+version: 1.0
+main: difflux.probe2.UnsafePlugin
+api-version: '26.3'
+depend: [DiffluxProbeSafe]
+description: "Test only. Normal plugin that listens to the probe and statistic events, adds an NMS goal to mobs."

@@ -150,6 +150,19 @@ public final class Reach {
         return !ok(level, cx, cz, cx, cz, true) && Islands.mustStop();
     }
 
+    /**
+     * A block or entity write past this thread's limit. Long-reaching code is guarded where it starts (searches, paths,
+     * explosions, moves); if something still gets here the write itself runs with the world stopped, and the place is
+     * logged once, because the code that led to it may also have read past the limit.
+     */
+    public static boolean mustStopWrite(final Level level, final int chunkX, final int chunkZ) {
+        if (!Islands.PARALLEL || ok(level, chunkX, chunkZ, chunkX, chunkZ, true) || !Islands.mustStop()) {
+            return false;
+        }
+        report(chunkX, chunkZ, "write-paused", "write past the island's limit, ran with the world paused (please report)");
+        return true;
+    }
+
     // ---------------------------------------------------------------- -Ddifflux.checkReach
 
     public static void read(final Level level, final int blockX, final int blockZ) {
@@ -186,6 +199,10 @@ public final class Reach {
         if (!Islands.PARALLEL || !(level instanceof ServerLevel) || Islands.current() == null || ok(level, cx, cz, cx, cz, write)) {
             return;
         }
+        report(cx, cz, what, "reach " + what);
+    }
+
+    private static void report(final int cx, final int cz, final String what, final String message) {
         final String site = StackWalker.getInstance().walk(st -> st.skip(2)
                 .filter(f -> !f.getClassName().startsWith("difflux.Reach"))
                 .limit(8)
@@ -196,7 +213,7 @@ public final class Reach {
         final LongAdder n = VIOLATIONS.putIfAbsent(k, fresh);
         if (n == null) {
             final Islands.Island is = Islands.current();
-            LOGGER.warn("reach {} at chunk {},{} ({}) from {}", what, cx, cz,
+            LOGGER.warn("{} at chunk {},{} ({}) from {}", message, cx, cz,
                     is != null && is.checker && subShift(Thread.currentThread()) >= 0 ? "checkerboard" : "island", site);
             fresh.increment();
         } else {

@@ -59,7 +59,7 @@ public final class Edition {
             }
         };
         ISLANDS = HIGH && Boolean.parseBoolean(System.getProperty("difflux.islands", "true"))
-                && Integer.getInteger("difflux.islandThreads", Math.min(15, threads / 2 - 1)) > 0;
+                && Integer.getInteger("difflux.islandThreads", difflux.Cpu.defaultIslandThreads()) > 0;
         NAME = HIGH ? "high" : "low";
         System.out.println("[Diffract] " + DiffractVersion.VERSION + ", edition " + NAME + " (" + edition + ", " + threads + " hardware threads)");
     }

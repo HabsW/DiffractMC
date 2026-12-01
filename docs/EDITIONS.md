@@ -50,7 +50,12 @@ The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
   Anything that reaches further pauses the other islands and runs alone: teleports, portals, command blocks,
   chunk loads, plugin listeners, long mob searches and paths (for example after raising a mob's follow range),
   big explosions, piston chains that leave the island, lightning rods, structure searches, beacons and conduits.
+  A block write or an entity added past the limit also runs with the others paused and is logged once.
   `-Ddifflux.checkReach=true` logs any access past these limits (for testing, slow).
+- A pause can't deadlock on a lock held by the thread that pauses. If an island fails, the others stop at their next
+  safe point and the server crashes with the error, as Paper does. The shutdown log names the plugins whose
+  listeners paused the world most (`pausesByPlugin=`).
+- Island threads: CPU cores - 1 (counted on Linux, max 15). Island and helper threads share the cores.
 - The Locator Bar's per-player pass runs on the helper threads.
 - Leaf's helpers that assume one tick thread are off while islands run: async pathfinding, async tracker,
   async mob spawning, parallel world ticking, biome cache, and Leaf's entity activation, random tick and despawn
@@ -59,8 +64,8 @@ The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
 Differences from Paper in the high edition:
 
 - Things happening at far-apart places in the same tick can happen in a different order.
-- Raids and the dragon fight run before block ticks; phantoms, patrols, cats and wandering traders spawn at the end
-  of the tick and start ticking the next one.
+- Raids, the dragon fight and the custom spawners (phantoms, patrols, cats, wandering traders) run before block
+  ticks. What they spawn ticks the same tick, as in vanilla.
 - The whole-world mob cap is counted at the start of the tick (per-player caps are exact).
 - Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
   thread.
@@ -68,7 +73,8 @@ Differences from Paper in the high edition:
 Plugins work without changes. Their event listeners and custom mob goals run while the other islands are
 paused. Plugins marked `difflux-island-safe: true` in `plugin.yml` run their listeners in parallel.
 `folia-supported: true` alone doesn't count (`-Ddifflux.trustFoliaPlugins=true` changes that). Plugins that inject
-their own ticking or mob AI into Minecraft's internals (NMS) are not supported on the high edition.
+their own tick loops into Minecraft's internals (NMS) are not supported on the high edition. Custom entities, goals,
+brain behaviours and sensors from plugins run with the other islands paused.
 
 ## Tests
 
