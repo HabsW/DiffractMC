@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 23:37:37 +0100
+Subject: [PATCH] Diffract: island-safe listeners inline with ownership checks,
+ MobGoals under the plugin lock
+
+
+diff --git a/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java b/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
+index dee51428bcaf5d42e08aedd42c7a4ddf2da1116e..e244d54fe7b4915ab180c98ec6b7dfce76c5e998 100644
+--- a/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
++++ b/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
+@@ -17,31 +17,31 @@ public class PaperCustomGoal<T extends Mob> extends net.minecraft.world.entity.a
+ 
+     @Override
+     public boolean canUse() {
+-        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.Islands.stopTheWorld(this.handle::shouldActivate); // Difflux - plugin goals stop the world unless island-safe
++        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.PluginSafety.isolate(this.handle::shouldActivate); // Difflux - plugin goals stop the world unless island-safe
+         return handle.shouldActivate();
+     }
+ 
+     @Override
+     public boolean canContinueToUse() {
+-        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.Islands.stopTheWorld(this.handle::shouldStayActive); // Difflux
++        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.PluginSafety.isolate(this.handle::shouldStayActive); // Difflux
+         return handle.shouldStayActive();
+     }
+ 
+     @Override
+     public void start() {
+-        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::start); return; } // Difflux
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.PluginSafety.isolateRun(this.handle::start); return; } // Difflux
+         handle.start();
+     }
+ 
+     @Override
+     public void stop() {
+-        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::stop); return; } // Difflux
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.PluginSafety.isolateRun(this.handle::stop); return; } // Difflux
+         handle.stop();
+     }
+ 
+     @Override
+     public void tick() {
+-        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::tick); return; } // Difflux
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.PluginSafety.isolateRun(this.handle::tick); return; } // Difflux
+         handle.tick();
+     }
+ 
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 29671d34140ea30fad6cdf9c8f9b08cd774a8e08..28fe0ace5719c12c72b65ca67d2b10589c27ec97 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -45,12 +45,14 @@ class PaperEventManager {
+         }
+ 
+         // Difflux start - plugin listeners run with every other island stopped, so they see the world as on Paper
+-        if (listeners.length > 0 && difflux.Islands.mustStop() && !difflux.Islands.inPluginCode()
+-            && (difflux.Islands.mustStopChecker() || !difflux.PluginSafety.allIslandSafe(event, listeners))) { // island-safe plugins run inline (not inside a checkerboard sub-phase)
+-            difflux.PluginSafety.countPause(event, listeners);
+-            if (difflux.PluginSafety.PLUGIN_LOCK) { difflux.PluginSafety.runPluginCode(() -> this.callEvent(event)); return; } // -Ddifflux.pluginLock: shared plugin lock instead of a pause
+-            difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
+-            return;
++        if (listeners.length > 0 && difflux.Islands.mustStop() && !difflux.Islands.holdsPluginLock()) {
++            if (!difflux.PluginSafety.allIslandSafe(event, listeners)) {
++                difflux.PluginSafety.countPause(event, listeners);
++                if (difflux.PluginSafety.PLUGIN_LOCK) { difflux.PluginSafety.runPluginCode(() -> this.callEvent(event)); return; } // -Ddifflux.pluginLock: shared plugin lock instead of a pause
++                difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
++                return;
++            }
++            if (!difflux.Islands.inPluginCode()) { difflux.PluginSafety.runChecked(() -> this.callEvent(event)); return; } // island-safe listeners run inline with ownership checks (also in a checkerboard area)
+         }
+         // Difflux end
+ 

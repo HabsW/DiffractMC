@@ -109,7 +109,7 @@ public final class PluginSafety {
      * it must run with the world stopped, which is always unless its plugin is island-safe.
      */
     public static boolean mustStopFor(final Object pluginObject) {
-        if (!Islands.mustStop()) {
+        if (!Islands.mustStop() || Islands.holdsPluginLock()) {
             return false;
         }
         if (Islands.mustStopChecker()) {
@@ -335,6 +335,7 @@ public final class PluginSafety {
                     if (System.nanoTime() - start > 10_000_000L && Islands.waitsFor(PLUGIN_CODE.holder(), Thread.currentThread())) {
                         if (suspect) {
                             PLUGIN_HANDOFFS.increment();
+                            reportPluginHandoff();
                             break;
                         }
                         suspect = true;
@@ -346,14 +347,92 @@ public final class PluginSafety {
         }
         PLUGIN_RUNS.increment();
         Islands.pluginCode(1);
+        Islands.lockedCode(1);
         try {
             code.run();
         } finally {
+            Islands.lockedCode(-1);
             Islands.pluginCode(-1);
+            if (!Islands.inPluginCode()) {
+                Islands.endPluginPause();
+            }
             if (acquired) {
                 PLUGIN_CODE.unlock();
             }
         }
+    }
+
+    private static final java.util.Set<String> PLUGIN_HANDOFF_SITES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void reportPluginHandoff() {
+        final String site = StackWalker.getInstance().walk(st -> st.filter(f -> !f.getClassName().startsWith("difflux.")
+                && !f.getClassName().startsWith("io.papermc.paper.plugin.manager") && !f.getClassName().startsWith("org.bukkit.plugin"))
+                .limit(2).map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName() + ":" + f.getLineNumber())
+                .reduce((a, b) -> a + " < " + b).orElse("?"));
+        if (PLUGIN_HANDOFF_SITES.size() < 8 && PLUGIN_HANDOFF_SITES.add(site)) {
+            org.slf4j.LoggerFactory.getLogger("Difflux").warn("plugin code ran while the plugin lock's holder waited for a lock "
+                    + "this thread holds (code that fires an event while holding a lock); the two plugin calls interleave, from {}", site);
+        }
+    }
+
+    /**
+     * Island-safe plugin code (listeners of island-safe plugins, also inside a checkerboard area): runs inline, without
+     * the shared lock, but with the same ownership checks, so a reach past the thread's limit pauses the world first.
+     */
+    public static void runChecked(final Runnable code) {
+        Islands.pluginCode(1);
+        try {
+            code.run();
+        } finally {
+            Islands.pluginCode(-1);
+            if (!Islands.inPluginCode()) {
+                Islands.endPluginPause();
+            }
+        }
+    }
+
+    /**
+     * Plugin code reached from island code (a plugin's goal, brain behaviour, entity or statistic listener): under the
+     * shared plugin lock with -Ddifflux.pluginLock, otherwise with the world paused.
+     */
+    public static <T> T isolate(final java.util.function.Supplier<T> op) {
+        if (!Islands.mustStop() || Islands.holdsPluginLock()) {
+            return op.get();
+        }
+        if (PLUGIN_LOCK) {
+            final Object[] result = new Object[1];
+            runPluginCode(() -> result[0] = op.get());
+            @SuppressWarnings("unchecked") final T r = (T) result[0];
+            return r;
+        }
+        return Islands.stopTheWorld(op);
+    }
+
+    public static void isolateRun(final Runnable op) {
+        isolate(() -> {
+            op.run();
+            return null;
+        });
+    }
+
+    /**
+     * An entity about to tick on an island: runs {@code tick} with the world paused (a target, owner, leash holder or
+     * memory past the limit, or moved far by a pause) or as plugin code (its class or controls come from a plugin) and
+     * returns true; returns false if it ticks normally.
+     */
+    public static boolean isolateEntity(final net.minecraft.world.entity.Entity e, final Runnable tick) {
+        if (!Islands.mustStop()) {
+            return false;
+        }
+        if ((e.level() instanceof net.minecraft.server.level.ServerLevel l && e.diffluxDisplaced == l.diffluxStamp) || Reach.linksFar(e)) {
+            Islands.stopTheWorldRun(tick);
+            return true;
+        }
+        if (!Islands.holdsPluginLock() && (mustStopForClass(e.getClass()) || (e instanceof net.minecraft.world.entity.Mob m && m.diffluxPluginControls()))) {
+            isolateRun(tick);
+            return true;
+        }
+        return false;
     }
 
     /** Plugin code is about to use entity {@code e}: pause the world first if it lies past this thread's limit. */

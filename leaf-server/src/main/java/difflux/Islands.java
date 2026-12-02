@@ -626,6 +626,55 @@ public final class Islands {
         if (mustStop()) {
             escalations++;
             stopTheWorld(() -> null, true, true);
+            if (stickyOwner == Thread.currentThread()) {
+                setEscalated(true); // ends when the plugin code returns (endPluginPause), not at the end of the unit
+            }
+        }
+    }
+
+    private static int mainLockedDepth;
+    private static boolean mainEscalated;
+
+    static void lockedCode(final int delta) {
+        final Thread t = Thread.currentThread();
+        if (t instanceof IslandThread it) {
+            it.lockedDepth += delta;
+        } else if (t == mainThread) {
+            mainLockedDepth += delta;
+        }
+    }
+
+    /** This thread runs plugin code holding the shared plugin lock (nested plugin calls need no new lock or pause). */
+    public static boolean holdsPluginLock() {
+        if (!PARALLEL) {
+            return false;
+        }
+        final Thread t = Thread.currentThread();
+        return t instanceof IslandThread it ? it.lockedDepth > 0 : t == mainThread && mainLockedDepth > 0;
+    }
+
+    private static void setEscalated(final boolean v) {
+        final Thread t = Thread.currentThread();
+        if (t instanceof IslandThread it) {
+            it.escalatedInPlugin = v;
+        } else if (t == mainThread) {
+            mainEscalated = v;
+        }
+    }
+
+    /**
+     * The outermost plugin call on this thread returned: a pause its code started ends here. The code around it (the
+     * vanilla code that fired the event) may hold a lock that another island waits for and release it only now, so
+     * that island can't start running inside the pause.
+     */
+    static void endPluginPause() {
+        final Thread t = Thread.currentThread();
+        final boolean escalated = t instanceof IslandThread it ? it.escalatedInPlugin : t == mainThread && mainEscalated;
+        if (escalated) {
+            setEscalated(false);
+            if (stickyOwner == t) {
+                releaseSticky();
+            }
         }
     }
 

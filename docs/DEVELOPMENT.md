@@ -45,14 +45,14 @@ git -C leaf-server/src/minecraft/java commit -am "My change"
 ```bash
 cd benchkit && scripts/build.sh                       # bots and plugins against the stock Paper extraction
 scripts/run-busy.sh mylabel stock                     # one busy run on stock Paper
-DIFFLUENCE_JAR=../dist/diffract-26.3-0.1.6.jar scripts/run-busy.sh mylabel diffluence
+DIFFLUENCE_JAR=../dist/diffract-26.3-0.1.7.jar scripts/run-busy.sh mylabel diffluence
 scripts/campaign.sh my.spec 3                         # interleaved repeats of a spec file
 python3 scripts/report.py runs/busy <campaign tag>     # tick, CPU, RSS, live heap, disk and network per run
 specs/run-profile.sh low2 mycampaign my.spec 3        # same on an emulated weak 2-core machine
 HDD=1 specs/run-profile.sh low2 ...                   # and a slow hard disk
-specs/redstone-parity.sh rp1 stock d=../dist/diffract-26.3-0.1.6.jar
-specs/timing-parity.sh t1 stock new=../dist/diffract-26.3-0.1.6.jar   # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
-specs/farm-parity.sh fp1 ../dist/diffract-26.3-0.1.6.jar 2
+specs/redstone-parity.sh rp1 stock d=../dist/diffract-26.3-0.1.7.jar
+specs/timing-parity.sh t1 stock new=../dist/diffract-26.3-0.1.7.jar   # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
+specs/farm-parity.sh fp1 ../dist/diffract-26.3-0.1.7.jar 2
 ```
 
 Plugin tests in `benchkit/probe` (build each folder into a jar with `javac` against the server jar, as the bench

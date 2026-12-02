@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7 (Leaf 26.3, Paper 26.3)
+
+- High edition, shared plugin lock: also covers plugin mob goals, brain behaviours, custom entities, replaced mob
+  controls and statistic listeners; a pause started by plugin code ends when it returns; interleaved plugin calls are
+  logged once
+- High edition: listeners of island-safe plugins run inline everywhere, with ownership checks
+- Compile and start checked only; tests to follow
+
 ## 0.1.6 (Leaf 26.3, Paper 26.3)
 
 - New, opt-in for the high edition: `-Ddifflux.pluginLock=true` runs listeners of plugins that aren't island-safe on
