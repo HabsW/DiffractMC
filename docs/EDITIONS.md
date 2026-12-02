@@ -50,11 +50,15 @@ The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
   Anything that reaches further pauses the other islands and runs alone: teleports, portals, command blocks,
   chunk loads, plugin listeners, long mob searches and paths (for example after raising a mob's follow range),
   big explosions, piston chains that leave the island, lightning rods, structure searches, beacons and conduits.
-  A block write or an entity added past the limit also runs with the others paused and is logged once.
-  `-Ddifflux.checkReach=true` logs any access past these limits (for testing, slow).
-- A pause can't deadlock on a lock held by the thread that pauses. If an island fails, the others stop at their next
-  safe point and the server crashes with the error, as Paper does. The shutdown log names the plugins whose
-  listeners paused the world most (`pausesByPlugin=`).
+  A block read, a block write or an entity added past the limit also runs with the others paused and is logged
+  once. So does the tick of a mob whose target, owner or leash holder is past the limit, of a projectile whose
+  thrower is, and of an entity a plugin moved far during the tick. `-Ddifflux.checkReach=true` logs other accesses
+  past these limits too (for testing, slow).
+- A pause can't deadlock on a lock (a `synchronized` monitor or a `java.util.concurrent` lock, also through chains of
+  waiting threads). A pause that waits 5 seconds logs what the other island threads are doing. If an island fails,
+  the others stop at their next safe point and the server crashes with the error, as Paper does.
+- `/difflux` (ops) shows the island and pause counters, including the plugins and events that paused the world most
+  (`pausesByPlugin=`, `pausesByEvent=`). The shutdown log prints the same line.
 - Island threads: CPU cores - 1 (counted on Linux, max 15). Island and helper threads share the cores.
 - The Locator Bar's per-player pass runs on the helper threads.
 - Leaf's helpers that assume one tick thread are off while islands run: async pathfinding, async tracker,
@@ -73,8 +77,12 @@ Differences from Paper in the high edition:
 Plugins work without changes. Their event listeners and custom mob goals run while the other islands are
 paused. Plugins marked `difflux-island-safe: true` in `plugin.yml` run their listeners in parallel.
 `folia-supported: true` alone doesn't count (`-Ddifflux.trustFoliaPlugins=true` changes that). Plugins that inject
-their own tick loops into Minecraft's internals (NMS) are not supported on the high edition. Custom entities, goals,
-brain behaviours and sensors from plugins run with the other islands paused.
+their own tick loops into Minecraft's internals (NMS) are not supported on the high edition. Plugin code inside mob AI
+runs with the other islands paused: custom entities, goals, brain behaviours and sensors, vanilla goals holding a
+plugin's code (a target predicate, for example), movement, look and jump controls and navigation replaced by a
+plugin, and classes from a plugin's libraries. Maps that a plugin draws are sent from the main thread.
+`-Ddifflux.islandSafeListeners=Plugin:Event` trusts one plugin's listeners for one event (see
+[DIFFLUX-PLUGINS.md](https://github.com/HabsW/DiffluxMC/blob/main/docs/DIFFLUX-PLUGINS.md)).
 
 ## Tests
 

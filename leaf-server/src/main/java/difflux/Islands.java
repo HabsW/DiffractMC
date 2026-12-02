@@ -66,8 +66,10 @@ public final class Islands {
 
     /** True while a parallel phase runs. */
     public static volatile boolean PARALLEL;
-    private static Thread mainThread;
-    private static volatile Island mainIsland;
+    static Thread mainThread;
+    static volatile Island mainIsland;
+    /** The tick thread is doing island work (counted in {@code running}); island threads keep this in IslandThread. */
+    static volatile boolean mainWorking;
 
     // metrics (tick thread)
     private static int lastJointIslands;
@@ -94,6 +96,8 @@ public final class Islands {
 
     public static final class Island {
         final ServerLevel level;
+        /** Unique per island and tick, never 0 (the read check caches it per chunk, see Reach.mustStopRead). */
+        final int reachId = nextReachId();
         final ArrayList<ScheduledTick<Block>> blockTicks = new ArrayList<>();
         final ArrayList<ScheduledTick<Fluid>> fluidTicks = new ArrayList<>();
         final ObjectOpenCustomHashSet<ScheduledTick<?>> blockTickSet = new ObjectOpenCustomHashSet<>(ScheduledTick.UNIQUE_TICK_HASH);
@@ -207,6 +211,16 @@ public final class Islands {
     }
 
     private record Deferred(long seq, Runnable task) {
+    }
+
+    private static int reachIds;
+
+    private static int nextReachId() {
+        int id;
+        do {
+            id = ++reachIds; // islands are created by the tick thread only
+        } while (id == 0);
+        return id;
     }
 
     private static final java.util.concurrent.atomic.AtomicLong DEFER_SEQ = new java.util.concurrent.atomic.AtomicLong();
@@ -360,6 +374,17 @@ public final class Islands {
         return stopOwner == Thread.currentThread();
     }
 
+    /**
+     * An entity moved more than 12 blocks. If that happened during a pause (a plugin teleporting a mob from a
+     * listener, for example), the entity may now be outside the area of the island or sub-area that ticks it this
+     * phase, so its tick runs with the world paused (see PluginSafety.mustStopForEntity).
+     */
+    public static void movedFar(final net.minecraft.world.entity.Entity e) {
+        if (stopOwner == Thread.currentThread() && e.level() instanceof ServerLevel level) {
+            e.diffluxDisplaced = level.diffluxStamp;
+        }
+    }
+
     /** True when the caller is island code that must stop the world before a world-wide action. */
     public static boolean mustStop() {
         return PARALLEL && current() != null && stopOwner != Thread.currentThread();
@@ -417,6 +442,9 @@ public final class Islands {
 
     /** Called by island code between units of work. */
     public static void safepoint() {
+        if (FUZZ) {
+            fuzz();
+        }
         if (stopRequested) {
             park();
         }
@@ -439,12 +467,48 @@ public final class Islands {
 
     private static final IslandAbort ABORTED = new IslandAbort();
 
+    /**
+     * {@code -Ddifflux.fuzz=true} (testing only): island threads stop for random short moments at safepoints, stops and
+     * phase starts, so races and deadlocks that need unlucky timing show up in tests. Results must not change.
+     */
+    static final boolean FUZZ = Boolean.getBoolean("difflux.fuzz");
+
+    static void fuzz() {
+        final java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+        final int k = r.nextInt(256);
+        if (k == 0) {
+            java.util.concurrent.locks.LockSupport.parkNanos(r.nextLong(10_000L, 200_000L));
+        } else if (k < 4) {
+            Thread.yield();
+        } else if (k < 16) {
+            final long end = System.nanoTime() + r.nextLong(500L, 20_000L);
+            while (System.nanoTime() < end) {
+                Thread.onSpinWait();
+            }
+        }
+    }
+
+    private static void setWorking(final boolean working) {
+        final Thread t = Thread.currentThread();
+        if (t instanceof IslandThread it) {
+            it.working = working;
+        } else if (t == mainThread) {
+            mainWorking = working;
+        }
+    }
+
+    private static boolean working(final Thread t) {
+        return t instanceof IslandThread it ? it.working : t == mainThread && mainWorking;
+    }
+
     private static void park() {
         synchronized (LOCK) {
             if (!stopRequested || stopOwner == Thread.currentThread()) {
                 return;
             }
             running--;
+            setWorking(false);
+            PARKED.add(Thread.currentThread().threadId());
             LOCK.notifyAll();
         }
         spinWhile(() -> stopRequested, Math.min(SPIN_NANOS, 2 * avgStopNanos));
@@ -453,7 +517,9 @@ public final class Islands {
             while (stopRequested) {
                 interrupted |= waitLock();
             }
+            PARKED.remove(Thread.currentThread().threadId());
             running++;
+            setWorking(true);
         }
         reinterrupt(interrupted);
     }
@@ -462,12 +528,16 @@ public final class Islands {
         if (stopOwner == Thread.currentThread()) {
             return; // the stop owner is not counted as running (see stopTheWorld)
         }
+        if (FUZZ) {
+            fuzz();
+        }
         boolean interrupted = false;
         synchronized (LOCK) {
             while (stopRequested) {
                 interrupted |= waitLock();
             }
             running++;
+            setWorking(true);
         }
         reinterrupt(interrupted);
     }
@@ -478,6 +548,7 @@ public final class Islands {
         }
         synchronized (LOCK) {
             running--;
+            setWorking(false);
             LOCK.notifyAll();
         }
     }
@@ -530,34 +601,87 @@ public final class Islands {
         if (Reach.CHECK) {
             Reach.checkNoMonitorsHeld();
         }
+        if (FUZZ) {
+            fuzz();
+        }
         boolean interrupted = false;
         boolean owner = false;
         synchronized (LOCK) {
             running--;
+            setWorking(false);
             LOCK.notifyAll();
         }
         REQUESTERS.add(self.threadId());
         long t1 = t0;
         try {
             spinWhile(() -> stopRequested);
+            Thread pausedOwner = null;
             synchronized (LOCK) {
+                final long waitStart = System.nanoTime();
+                boolean slow = false;
+                boolean suspect = false;
                 while (stopRequested) {
-                    interrupted |= waitLock();
+                    interrupted |= waitLock(1L);
+                    if (!stopRequested) {
+                        break;
+                    }
+                    final long waited = System.nanoTime() - waitStart;
+                    if (waited > 10_000_000L && ownerWaitsFor(self)) {
+                        // the running pause waits for a lock this thread holds (a plugin that fires an event while
+                        // holding a lock), seen twice: the world is paused and its owner can't move, so this thread
+                        // runs now
+                        if (suspect) {
+                            pausedOwner = stopOwner;
+                            stopOwner = self;
+                            break;
+                        }
+                        suspect = true;
+                    } else {
+                        suspect = false;
+                    }
+                    if (!slow && waited > SLOW_STOP_NANOS) {
+                        slow = true;
+                        slowStops++;
+                        reportSlowStop(self);
+                    }
                 }
-                stopRequested = true;
-                stopOwner = self;
-                owner = true;
+                if (pausedOwner == null) {
+                    stopRequested = true;
+                    stopOwner = self;
+                    owner = true;
+                }
             }
             REQUESTERS.remove(self.threadId());
+            if (pausedOwner != null) {
+                handoffs++;
+                reportHandoff();
+                try {
+                    t1 = System.nanoTime();
+                    return op.get();
+                } finally {
+                    synchronized (LOCK) {
+                        if (stopOwner == self) {
+                            stopOwner = pausedOwner;
+                        }
+                    }
+                }
+            }
             spinWhile(() -> running > 0);
             synchronized (LOCK) {
+                final long waitStart = System.nanoTime();
+                boolean slow = false;
                 while (running > 0) {
-                    // a thread blocked on a monitor this thread (or another waiting requester) holds can't move until the
-                    // stop is over: it counts as parked, so a stop requested while holding a lock can't deadlock
+                    // a thread waiting for a lock this thread (or a thread that can't move before the stop ends) holds
+                    // can't move either: it counts as parked, so a stop requested while holding a lock can't deadlock
                     if (running <= blockedBehindStop(self)) {
                         break;
                     }
                     interrupted |= waitLock(1L);
+                    if (!slow && System.nanoTime() - waitStart > SLOW_STOP_NANOS) {
+                        slow = true;
+                        slowStops++;
+                        reportSlowStop(self);
+                    }
                 }
             }
             t1 = System.nanoTime();
@@ -574,6 +698,7 @@ public final class Islands {
                     avgStopNanos += ((now - t1) - avgStopNanos) / 16;
                 }
                 running++;
+                setWorking(true);
                 LOCK.notifyAll();
             }
             reinterrupt(interrupted);
@@ -586,23 +711,126 @@ public final class Islands {
     private static final java.util.Set<Long> REQUESTERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.lang.management.ThreadMXBean MX = java.lang.management.ManagementFactory.getThreadMXBean();
 
-    /** Participants BLOCKED on a monitor owned by {@code owner} or by a thread waiting to stop the world. */
+    /** True when the thread holding the pause waits (directly or through other lock holders) for a lock {@code self} holds. */
+    private static boolean ownerWaitsFor(final Thread self) {
+        final Thread o = stopOwner;
+        if (o == null || o == self) {
+            return false;
+        }
+        long t = o.threadId();
+        for (int i = 0; i < 8; ++i) {
+            final java.lang.management.ThreadInfo info = MX.getThreadInfo(t);
+            if (info == null || info.getLockInfo() == null || info.getLockOwnerId() < 0
+                    || info.getLockInfo().getIdentityHashCode() == System.identityHashCode(LOCK)) {
+                return false; // not waiting for a lock, or only for LOCK (which the caller holds while it checks)
+            }
+            if (info.getLockOwnerId() == self.threadId()) {
+                return true;
+            }
+            t = info.getLockOwnerId();
+        }
+        return false;
+    }
+
+    public static long handoffs;
+    private static final java.util.Set<String> HANDOFF_SITES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void reportHandoff() {
+        final String site = StackWalker.getInstance().walk(st -> st.filter(f -> !f.getClassName().startsWith("difflux.")
+                && !f.getClassName().startsWith("io.papermc.paper.plugin.manager") && !f.getClassName().startsWith("org.bukkit.plugin"))
+                .limit(6).map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName() + ":" + f.getLineNumber())
+                .reduce((a, b) -> a + " < " + b).orElse("?"));
+        final int cut = site.indexOf(" < ", site.indexOf(" < ") + 3);
+        if (HANDOFF_SITES.size() < 8 && HANDOFF_SITES.add(cut > 0 ? site.substring(0, cut) : site)) {
+            LOGGER.warn("a pause was needed while holding a lock that the running pause waits for (code that fires an event "
+                    + "while holding a lock); ran it inside the running pause instead of waiting forever, from {}", site);
+        }
+    }
+
+    /** Threads parked at a safepoint: they can't move before the stop ends, and a lock they hold stays held. */
+    private static final java.util.Set<Long> PARKED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Running participants that can't move before this stop ends: each waits for a lock (a monitor or a
+     * java.util.concurrent lock) held by the stop owner, a thread waiting to stop the world, a thread parked at a
+     * safepoint, or another thread counted here (a chain). Called while the stop waits for the others.
+     */
     private static int blockedBehindStop(final Thread owner) {
-        int n = 0;
+        java.util.ArrayList<long[]> waiting = null; // {thread, lock owner}
         for (final Thread t : PARTICIPANTS) {
-            if (t == owner || t.getState() != Thread.State.BLOCKED) {
+            if (t == owner || !working(t)) {
+                continue;
+            }
+            final Thread.State s = t.getState();
+            if (s != Thread.State.BLOCKED && s != Thread.State.WAITING && s != Thread.State.TIMED_WAITING) {
                 continue;
             }
             final java.lang.management.ThreadInfo info = MX.getThreadInfo(t.threadId());
-            if (info == null || info.getLockInfo() == null || info.getLockInfo().getIdentityHashCode() == System.identityHashCode(LOCK)) {
-                continue; // parked threads re-entering LOCK are not running
+            if (info == null || info.getLockInfo() == null || info.getLockOwnerId() < 0
+                    || info.getLockInfo().getIdentityHashCode() == System.identityHashCode(LOCK)) {
+                continue; // not waiting for an owned lock, or re-entering LOCK to park
             }
-            final long lockOwner = info.getLockOwnerId();
-            if (lockOwner == owner.threadId() || REQUESTERS.contains(lockOwner)) {
-                n++;
+            if (waiting == null) {
+                waiting = new java.util.ArrayList<>();
+            }
+            waiting.add(new long[]{t.threadId(), info.getLockOwnerId()});
+        }
+        if (waiting == null) {
+            return 0;
+        }
+        final java.util.HashSet<Long> stuck = new java.util.HashSet<>(REQUESTERS);
+        stuck.addAll(PARKED);
+        stuck.add(owner.threadId());
+        int n = 0;
+        for (boolean grew = true; grew; ) {
+            grew = false;
+            for (final java.util.Iterator<long[]> it = waiting.iterator(); it.hasNext(); ) {
+                final long[] w = it.next();
+                if (stuck.contains(w[1])) {
+                    stuck.add(w[0]);
+                    it.remove();
+                    n++;
+                    grew = true;
+                }
             }
         }
         return n;
+    }
+
+    /** A stop that waits this long (default 5 s) for the other islands logs what they are doing (at most once a minute). */
+    static final long SLOW_STOP_NANOS = Long.getLong("difflux.slowStopMillis", 5000L) * 1_000_000L;
+    public static long slowStops;
+    private static long lastSlowReport;
+
+    private static void reportSlowStop(final Thread owner) {
+        final long now = System.nanoTime();
+        if (lastSlowReport != 0 && now - lastSlowReport < 60_000_000_000L) {
+            return;
+        }
+        lastSlowReport = now;
+        final StringBuilder sb = new StringBuilder();
+        final Thread holder = stopOwner;
+        for (final Thread t : PARTICIPANTS) {
+            if (t == owner || (!working(t) && t != holder)) {
+                continue;
+            }
+            final java.lang.management.ThreadInfo info = MX.getThreadInfo(t.threadId(), 24);
+            if (info == null) {
+                continue;
+            }
+            sb.append("\n  ").append(t.getName()).append(t == holder ? " (holds the pause) " : " ").append(info.getThreadState());
+            if (info.getLockName() != null) {
+                sb.append(" on ").append(info.getLockName());
+                if (info.getLockOwnerName() != null) {
+                    sb.append(" held by ").append(info.getLockOwnerName());
+                }
+            }
+            for (final StackTraceElement e : info.getStackTrace()) {
+                sb.append("\n      at ").append(e);
+            }
+        }
+        LOGGER.warn("a pause requested by {} has waited {} ms for these threads (please report):{}", owner.getName(),
+                SLOW_STOP_NANOS / 1_000_000L, sb);
     }
 
     private static boolean waitLock(final long millis) {
@@ -1722,7 +1950,7 @@ public final class Islands {
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
                 + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
-                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000
+                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " handoffs=" + handoffs
                 + PluginSafety.pauseSummary() + (Reach.CHECK || !Reach.VIOLATIONS.isEmpty() ? " " + Reach.summary() : "");
     }
 }

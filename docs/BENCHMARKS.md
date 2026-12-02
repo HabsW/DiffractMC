@@ -115,6 +115,10 @@ measured ticks. None of these plugins is island-safe, so every event they listen
 | Paper | 64.2 | 15.6 | 79.2 | 1.55 |
 | **Diffract high** | **22.8** | **20** | **30.4** | **1.73** |
 
+### 0.1.4 vs 0.1.3 (same session, 1 run each, 2026-12-02)
+
+crowd: 0.1.3 15.2 ms, 0.1.4 15.4 ms.
+
 ### 0.1.3 vs 0.1.2 (same session, 2 runs each, 2026-12-01)
 
 | | 0.1.2 | 0.1.3 |
@@ -177,6 +181,12 @@ Crowd with the 12 plugins: 0.1.2 22.9 ms, Paper 65.7 ms. 30 minutes of crowd: no
   while holding a lock, one normal plugin that listens to it and to statistic changes and adds an NMS goal to every
   mob. 86,886 events and 742 statistic events in 1,800 ticks, the plugin's goal never ran on two threads at once, no
   hang. 0.1.2 froze on the same test.
+- Locks across pauses (0.1.4, high edition, bases 2,048 blocks apart): the island-safe plugin also fires its event
+  while holding a `ReentrantLock` and a chain of two locks. About 195,000 events per run, about 2,000 found the lock
+  taken by another island, no hang, also with `-Ddifflux.fuzz=true`.
+- Chaos plugin (0.1.4, high edition, crowd, also with fuzz): random far teleports, block changes, spawns, explosions
+  and far targets from events, plus plugin code in vanilla goals, look controls and a map renderer. No errors, every
+  part of the plugin ran on one thread at a time. Timing with fuzz: equal to Paper.
 - Redstone: hoppers, pistons, observers, water and redstone at six sites, 2,822 ticks, 217 counters vs Paper. Both
   editions: only the number of loose items differs, which also differs between two Paper runs.
 - Mob farm on a superflat world, 4,800 ticks: Diffract high 236, low 240 mobs from the farm, Paper 222-244. 0.1.3

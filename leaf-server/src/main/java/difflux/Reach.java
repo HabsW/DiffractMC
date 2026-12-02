@@ -159,8 +159,119 @@ public final class Reach {
         if (!Islands.PARALLEL || ok(level, chunkX, chunkZ, chunkX, chunkZ, true) || !Islands.mustStop()) {
             return false;
         }
-        report(chunkX, chunkZ, "write-paused", "write past the island's limit, ran with the world paused (please report)");
+        report(chunkX, chunkZ, "write-paused", "write past the island's limit, ran with the world paused (logged once per place)");
         return true;
+    }
+
+    // ---------------------------------------------------------------- reads (always on)
+
+    /** {@code -Ddifflux.checkReads=false} turns the read check off (block and fluid reads are then trusted). */
+    public static final boolean READS = !"false".equalsIgnoreCase(System.getProperty("difflux.checkReads"));
+
+    /**
+     * A block or fluid read in {@code c} from island code: true when it lies past the thread's limit and must run with
+     * the world stopped (logged once per place). The owner of a chunk (the island whose cells are within
+     * {@value #ISLAND_CHUNKS} chunks, or none) is cached in the chunk for the tick, so the usual case is a few compares.
+     */
+    public static boolean mustStopRead(final net.minecraft.world.level.chunk.LevelChunk c) {
+        final Thread t = Thread.currentThread();
+        final Islands.Island is;
+        final int shift;
+        final long sub;
+        if (t instanceof IslandThread it) {
+            is = it.island;
+            shift = it.subShift;
+            sub = it.subKey;
+        } else if (t == Islands.mainThread) {
+            is = Islands.mainIsland;
+            shift = Islands.mainSubShift;
+            sub = Islands.mainSubKey;
+        } else {
+            return false;
+        }
+        if (is == null || !READS || Islands.stopOwner == t) {
+            return false;
+        }
+        final int cx = c.locX, cz = c.locZ;
+        if (c.getLevel() != is.level) {
+            return readPaused(cx, cz);
+        }
+        if (shift >= 0 && is.checker) {
+            final int sx = (int) (sub >> 32), sz = (int) sub;
+            final int r = shift >= 2 ? 3 : 1;
+            if (cx >= (sx << shift) - r && cx <= ((sx + 1) << shift) - 1 + r
+                    && cz >= (sz << shift) - r && cz <= ((sz + 1) << shift) - 1 + r) {
+                return false;
+            }
+            return readPaused(cx, cz);
+        }
+        final ServerLevel level = is.level;
+        final int stamp = level.diffluxStamp;
+        final long k = c.diffluxReach;
+        final int owner;
+        if ((int) (k >>> 32) == stamp) {
+            owner = (int) k;
+        } else {
+            owner = chunkOwner(level, cx, cz);
+            c.diffluxReach = ((long) stamp << 32) | (owner & 0xFFFFFFFFL);
+        }
+        return owner != 0 && owner != is.reachId && readPaused(cx, cz);
+    }
+
+    /** reachId of the island whose active cells lie within ISLAND_CHUNKS of the chunk, 0 for none, -1 for several. */
+    private static int chunkOwner(final ServerLevel level, final int cx, final int cz) {
+        final int s = Islands.CELL_SHIFT;
+        int owner = 0;
+        for (int x = (cx - ISLAND_CHUNKS) >> s, x1 = (cx + ISLAND_CHUNKS) >> s; x <= x1; ++x) {
+            for (int z = (cz - ISLAND_CHUNKS) >> s, z1 = (cz + ISLAND_CHUNKS) >> s; z <= z1; ++z) {
+                final Islands.Cell c = level.diffluxCells.get(key(x, z));
+                if (c != null && c.stamp == level.diffluxStamp && c.island != null) {
+                    if (owner == 0) {
+                        owner = c.island.reachId;
+                    } else if (owner != c.island.reachId) {
+                        return -1;
+                    }
+                }
+            }
+        }
+        return owner;
+    }
+
+    private static boolean readPaused(final int cx, final int cz) {
+        report(cx, cz, "read-paused", "read past the island's limit, ran with the world paused (logged once per place)");
+        return true;
+    }
+
+    // ---------------------------------------------------------------- linked entities
+
+    /**
+     * True when an entity's target, owner or leash holder lies past this thread's limit (or in another world): the
+     * entity then ticks with the world stopped, because its tick reads (and an ender pearl even moves) that entity.
+     */
+    public static boolean linksFar(final net.minecraft.world.entity.Entity e) {
+        net.minecraft.world.entity.Entity o;
+        if (e instanceof net.minecraft.world.entity.Mob m && (o = m.getTargetUnchecked()) != null && far(e, o)) {
+            return true;
+        }
+        if (e instanceof net.minecraft.world.entity.Leashable l && (o = l.getLeashHolder()) != null && far(e, o)) {
+            return true;
+        }
+        if (e instanceof net.minecraft.world.entity.OwnableEntity oe && oe.getOwnerReference() != null && (o = oe.getOwner()) != null && far(e, o)) {
+            return true;
+        }
+        return e instanceof net.minecraft.world.entity.projectile.Projectile p && (o = p.getOwner()) != null && far(e, o);
+    }
+
+    private static boolean far(final net.minecraft.world.entity.Entity e, final net.minecraft.world.entity.Entity o) {
+        if (o.level() != e.level()) {
+            return true;
+        }
+        // within 32 blocks of the ticking entity is always inside the limit (it ticks in its own area)
+        if (Math.abs(o.getX() - e.getX()) <= 32.0 && Math.abs(o.getZ() - e.getZ()) <= 32.0) {
+            return false;
+        }
+        final int cx = Mth.floor(o.getX()) >> 4, cz = Mth.floor(o.getZ()) >> 4;
+        return !ok(e.level(), cx, cz, cx, cz, false);
     }
 
     // ---------------------------------------------------------------- -Ddifflux.checkReach

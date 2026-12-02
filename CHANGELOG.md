@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4 (Leaf 26.3, Paper 26.3)
+
+- High edition: block and fluid reads past an island's limit run with the other islands paused (before, only writes
+  were checked); mobs whose target, owner or leash holder is past the limit, and projectiles whose thrower is, too
+- High edition: plugin code inside vanilla mob AI (a goal holding a plugin's predicate, controls or navigation replaced
+  by a plugin, classes from a plugin's libraries) runs with the other islands paused; plugin map renderers run on the
+  main thread
+- High edition: pauses can't deadlock on java.util.concurrent locks, chains of waiting threads, or code that fires
+  an event while holding a lock the running pause waits for; a pause that waits 5 seconds logs what the other island
+  threads are doing
+- New `/difflux` command with island and pause counters; `-Ddifflux.islandSafeListeners=Plugin:Event`
+- About the same speed as 0.1.3: crowd 15.4 ms (0.1.3: 15.2, one run each)
+
 ## 0.1.3 (Leaf 26.3, Paper 26.3)
 
 - High edition, fixed a possible freeze: a plugin listening to statistic changes could stop the world while another

@@ -1,0 +1,5 @@
+name: DiffluxChaos
+version: 1.0
+main: difflux.chaos.ChaosPlugin
+api-version: '26.3'
+description: "Test only. Normal plugin that does random world-wide actions from events, plus plugin code inside vanilla goals, controls and map renderers."

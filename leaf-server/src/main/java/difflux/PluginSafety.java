@@ -121,22 +121,31 @@ public final class PluginSafety {
 
     // ---------------------------------------------------------------- plugin code outside events
 
-    /** True for classes loaded by a plugin (custom entities, NMS goals and behaviours). */
-    private static final ClassValue<Plugin> PLUGIN_CLASS = new ClassValue<>() {
+    private static final ClassLoader SERVER_LOADER = PluginSafety.class.getClassLoader();
+    private static final int SERVER = 0, SAFE_PLUGIN = 1, PLUGIN = 2;
+
+    /**
+     * Who wrote a class: the server (its own loader, the JDK), an island-safe plugin, or other plugin code. Classes from
+     * any other loader (a plugin's libraries, a loader a plugin made) count as plugin code that isn't island-safe.
+     */
+    private static final ClassValue<Integer> KIND = new ClassValue<>() {
         @Override
-        protected Plugin computeValue(final Class<?> type) {
+        protected Integer computeValue(final Class<?> type) {
+            final ClassLoader l = type.getClassLoader();
+            if (l == null || l == SERVER_LOADER || l == ClassLoader.getPlatformClassLoader() || l == ClassLoader.getSystemClassLoader()) {
+                return SERVER;
+            }
             try {
-                return JavaPlugin.getProvidingPlugin(type);
+                return islandSafe(JavaPlugin.getProvidingPlugin(type)) ? SAFE_PLUGIN : PLUGIN;
             } catch (final Throwable t) {
-                return null;
+                return PLUGIN;
             }
         }
     };
 
-    /** True for a class loaded by a plugin that is not island-safe. */
+    /** True for plugin code that is not island-safe (see {@link #KIND}). */
     public static boolean isUnsafePluginClass(final Class<?> type) {
-        final Plugin p = PLUGIN_CLASS.get(type);
-        return p != null && !islandSafe(p);
+        return KIND.get(type) == PLUGIN;
     }
 
     /**
@@ -144,24 +153,176 @@ public final class PluginSafety {
      * behaviour added through NMS): true when it must run with the world stopped.
      */
     public static boolean mustStopForClass(final Class<?> type) {
-        final Plugin p = PLUGIN_CLASS.get(type);
-        return p != null && Islands.mustStop() && (Islands.mustStopChecker() || !islandSafe(p)); // only classes loaded by a plugin
+        final int k = KIND.get(type);
+        return k != SERVER && Islands.mustStop() && (k == PLUGIN || Islands.mustStopChecker());
+    }
+
+    /**
+     * An entity about to tick on an island: true when it must tick with the world stopped. Its class comes from a
+     * plugin, a pause moved it far during this phase, a plugin replaced its movement, look or jump control or its
+     * navigation, or its target, owner or leash holder lies past the island's limit (see {@link Reach#linksFar}).
+     */
+    public static boolean mustStopForEntity(final net.minecraft.world.entity.Entity e) {
+        if (mustStopForClass(e.getClass())) {
+            return true;
+        }
+        if (!Islands.mustStop()) {
+            return false;
+        }
+        return (e.level() instanceof net.minecraft.server.level.ServerLevel l && e.diffluxDisplaced == l.diffluxStamp)
+                || (e instanceof net.minecraft.world.entity.Mob m && m.diffluxPluginControls()) || Reach.linksFar(e);
+    }
+
+    /** A mob's controls or navigation: true if one of them is plugin code that isn't island-safe. */
+    public static boolean pluginControls(final Object move, final Object look, final Object jump, final Object navigation) {
+        return isUnsafePluginObject(move) || isUnsafePluginObject(look) || isUnsafePluginObject(jump) || isUnsafePluginObject(navigation);
+    }
+
+    // ---------------------------------------------------------------- plugin code inside vanilla objects
+
+    /**
+     * A goal, behaviour, sensor or control: true if it is plugin code that isn't island-safe, or a vanilla one that
+     * holds such code (a target predicate from a plugin, for example). Fields are scanned once, when it is added.
+     */
+    public static boolean isUnsafePluginObject(final Object o) {
+        return o != null && (KIND.get(o.getClass()) == PLUGIN || holdsPluginCode(o, 0));
+    }
+
+    private static final java.lang.reflect.Field[] NO_FIELDS = new java.lang.reflect.Field[0];
+
+    /** Instance fields that can hold objects (scanned for plugin code). */
+    private static final ClassValue<java.lang.reflect.Field[]> FIELDS = new ClassValue<>() {
+        @Override
+        protected java.lang.reflect.Field[] computeValue(final Class<?> type) {
+            final java.util.ArrayList<java.lang.reflect.Field> out = new java.util.ArrayList<>();
+            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (final java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) {
+                        continue;
+                    }
+                    try {
+                        f.setAccessible(true);
+                        out.add(f);
+                    } catch (final RuntimeException ignored) {
+                        // not readable: skipped
+                    }
+                }
+            }
+            return out.isEmpty() ? NO_FIELDS : out.toArray(NO_FIELDS);
+        }
+    };
+
+    /** Mob AI parts (goals, behaviours, targeting conditions and their lambdas): scanned a few levels deep. */
+    private static final ClassValue<Boolean> SCAN_INTO = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(final Class<?> type) {
+            return type.getName().startsWith("net.minecraft.world.entity.ai.")
+                    && !net.minecraft.world.entity.Entity.class.isAssignableFrom(type);
+        }
+    };
+
+    private static boolean holdsPluginCode(final Object o, final int depth) {
+        if (KIND.get(o.getClass()) != SERVER) {
+            return false; // island-safe plugin code (unsafe code is caught by the caller)
+        }
+        for (final java.lang.reflect.Field f : FIELDS.get(o.getClass())) {
+            final Object v;
+            try {
+                v = f.get(o);
+            } catch (final Throwable t) {
+                continue;
+            }
+            if (v == null) {
+                continue;
+            }
+            final Class<?> c = v.getClass();
+            if (KIND.get(c) == PLUGIN) {
+                return true;
+            }
+            if (depth < 3 && SCAN_INTO.get(c) && holdsPluginCode(v, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * An item frame showing a map that a plugin draws (a MapRenderer that isn't island-safe): its tracker update runs
+     * on the tick thread, not on a helper, because sending the map calls the renderer.
+     */
+    public static boolean pluginMap(final net.minecraft.world.entity.decoration.ItemFrame frame) {
+        final net.minecraft.world.level.saveddata.maps.MapId id = frame.cachedMapId;
+        if (id == null) {
+            return false;
+        }
+        final net.minecraft.world.level.saveddata.maps.MapItemSavedData data = net.minecraft.world.item.MapItem.getSavedData(id, frame.level());
+        if (data == null) {
+            return false;
+        }
+        for (final org.bukkit.map.MapRenderer r : data.mapView.getRenderers()) {
+            if (KIND.get(r.getClass()) == PLUGIN) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- pauses per plugin
 
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.LongAdder> PAUSES = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** An event stopped the world for these listeners: counts one pause for each plugin that isn't island-safe. */
-    public static void countPause(final RegisteredListener[] listeners) {
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.LongAdder> PAUSES_BY_EVENT = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** An event stopped the world for these listeners: counts the event, and one pause for each plugin that needed it. */
+    public static void countPause(final org.bukkit.event.Event event, final RegisteredListener[] listeners) {
+        PAUSES_BY_EVENT.computeIfAbsent(event.getEventName(), k -> new java.util.concurrent.atomic.LongAdder()).increment();
         Plugin last = null;
         for (final RegisteredListener l : listeners) {
             final Plugin p = l.getPlugin();
-            if (p != last && p.isEnabled() && !islandSafe(p)) {
+            if (p != last && p.isEnabled() && !islandSafe(p) && !safeListener(p, event)) {
                 PAUSES.computeIfAbsent(p.getName(), k -> new java.util.concurrent.atomic.LongAdder()).increment();
                 last = p;
             }
         }
+    }
+
+    /**
+     * {@code -Ddifflux.islandSafeListeners=Plugin:EventName,...}: the server owner trusts these plugins' listeners for
+     * these events to be island-safe (they read only the event and the plugin's own state, for example). Names are
+     * case-insensitive; the event name is the class's simple name, as in {@code pausesByEvent}.
+     */
+    private static final Map<String, Set<String>> SAFE_LISTENERS = listenerNames(System.getProperty("difflux.islandSafeListeners", ""));
+
+    private static Map<String, Set<String>> listenerNames(final String v) {
+        final Map<String, Set<String>> m = new java.util.HashMap<>();
+        for (final String n : v.split(",")) {
+            final int i = n.indexOf(':');
+            if (i > 0 && i < n.length() - 1) {
+                m.computeIfAbsent(n.substring(0, i).trim().toLowerCase(java.util.Locale.ROOT), k -> new HashSet<>())
+                        .add(n.substring(i + 1).trim().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        return m;
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<Plugin, Set<String>> SAFE_LISTENERS_BY_PLUGIN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean safeListener(final Plugin p, final org.bukkit.event.Event event) {
+        if (SAFE_LISTENERS.isEmpty()) {
+            return false;
+        }
+        final Set<String> events = SAFE_LISTENERS_BY_PLUGIN.computeIfAbsent(p,
+                k -> SAFE_LISTENERS.getOrDefault(k.getName().toLowerCase(java.util.Locale.ROOT), Set.of()));
+        if (events.isEmpty()) {
+            return false;
+        }
+        final String name = event.getEventName();
+        for (final String e : events) {
+            if (e.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** " pausesByPlugin=A:n,B:m" for the plugins whose listeners stopped the world most, or "". */
@@ -173,14 +334,18 @@ public final class PluginSafety {
         PAUSES.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum())).limit(8)
                 .forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue().sum()).append(','));
         sb.setLength(sb.length() - 1);
+        sb.append(" pausesByEvent=");
+        PAUSES_BY_EVENT.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum())).limit(8)
+                .forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue().sum()).append(','));
+        sb.setLength(sb.length() - 1);
         return sb.toString();
     }
 
-    /** True when every enabled listener belongs to an island-safe plugin. */
-    public static boolean allIslandSafe(final RegisteredListener[] listeners) {
+    /** True when every enabled listener belongs to an island-safe plugin or is trusted for this event. */
+    public static boolean allIslandSafe(final org.bukkit.event.Event event, final RegisteredListener[] listeners) {
         for (final RegisteredListener l : listeners) {
             final Plugin p = l.getPlugin();
-            if (p.isEnabled() && !islandSafe(p)) {
+            if (p.isEnabled() && !islandSafe(p) && !safeListener(p, event)) {
                 return false;
             }
         }

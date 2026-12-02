@@ -65,7 +65,7 @@ public final class UnsafePlugin extends JavaPlugin implements Listener {
         final String out = System.getProperty("probe.out");
         if (out == null) return;
         try {
-            Files.writeString(Path.of(out), "probeEvents\t" + this.probe.get() + "\nunderLock\t" + SafePlugin.UNDER_LOCK.get()
+            Files.writeString(Path.of(out), "probeEvents\t" + this.probe.get() + "\nunderLock\t" + SafePlugin.UNDER_LOCK.get() + "\nunderJucLock\t" + SafePlugin.UNDER_JUC.get() + "\nchainRequests\t" + SafePlugin.CHAIN.get() + "\ncontended\t" + SafePlugin.CONTENDED.get()
                     + "\nstatEvents\t" + this.stats.get() + "\ngoalCalls\t" + ProbeGoal.CALLS.get() + "\ngoalMaxConcurrent\t" + ProbeGoal.MAX.get()
                     + "\nmobsWithGoal\t" + this.withGoal.size() + "\n");
         } catch (final Exception ex) {

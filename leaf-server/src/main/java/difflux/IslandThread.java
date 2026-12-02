@@ -17,6 +17,8 @@ import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 public final class IslandThread extends TickThread {
     /** Island being ticked, or null between islands. */
     volatile Islands.Island island;
+    /** Doing island work (counted in Islands.running); false while parked, waiting or idle. */
+    volatile boolean working;
 
     final RandomSource random = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(
             net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
