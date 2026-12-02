@@ -442,6 +442,9 @@ public final class Islands {
 
     /** Called by island code between units of work. */
     public static void safepoint() {
+        if (stickyOwner == Thread.currentThread()) {
+            releaseSticky(); // a pause kept since the last unit of work ends here
+        }
         if (FUZZ) {
             fuzz();
         }
@@ -543,6 +546,9 @@ public final class Islands {
     }
 
     private static void leave() {
+        if (stickyOwner == Thread.currentThread()) {
+            releaseSticky();
+        }
         if (stopOwner == Thread.currentThread()) {
             return;
         }
@@ -587,6 +593,19 @@ public final class Islands {
      * Outside a parallel phase, or when already holding the world, it just runs {@code op}.
      */
     public static <T> T stopTheWorld(final Supplier<T> op) {
+        return stopTheWorld(op, false);
+    }
+
+    /**
+     * {@link #stopTheWorld} for a read or write past the island's limit: the pause lasts until this thread's next
+     * safepoint (the end of its unit of work: one entity, one block tick), so whatever the unit does with what it read
+     * also runs paused, and further far reads in it need no new pause. {@code -Ddifflux.keepPauses=false} ends it at once.
+     */
+    public static <T> T stopTheWorldKeep(final Supplier<T> op) {
+        return stopTheWorld(op, KEEP);
+    }
+
+    private static <T> T stopTheWorld(final Supplier<T> op, final boolean keep) {
         if (!mustStop()) {
             return op.get();
         }
@@ -606,6 +625,8 @@ public final class Islands {
         }
         boolean interrupted = false;
         boolean owner = false;
+        boolean lockWaiters = false;
+        boolean done = false;
         synchronized (LOCK) {
             running--;
             setWorking(false);
@@ -674,6 +695,7 @@ public final class Islands {
                     // a thread waiting for a lock this thread (or a thread that can't move before the stop ends) holds
                     // can't move either: it counts as parked, so a stop requested while holding a lock can't deadlock
                     if (running <= blockedBehindStop(self)) {
+                        lockWaiters = true; // someone waits for a lock this thread holds: don't keep the pause
                         break;
                     }
                     interrupted |= waitLock(1L);
@@ -685,11 +707,20 @@ public final class Islands {
                 }
             }
             t1 = System.nanoTime();
-            return op.get();
+            final T result = op.get();
+            done = true;
+            return result;
         } finally {
             REQUESTERS.remove(self.threadId());
             synchronized (LOCK) {
-                if (owner) {
+                if (owner && done && keep && !lockWaiters) {
+                    // keep the pause until this thread's next safepoint: the rest of this unit of work runs paused
+                    // too (see stopTheWorldKeep)
+                    stickyOwner = self;
+                    stickyT0 = t0;
+                    stickyT1 = t1;
+                    keptPauses++;
+                } else if (owner) {
                     stopRequested = false;
                     stopOwner = null;
                     stwCount++;
@@ -702,6 +733,30 @@ public final class Islands {
                 LOCK.notifyAll();
             }
             reinterrupt(interrupted);
+        }
+    }
+
+    /** {@code -Ddifflux.keepPauses=false}: a pause for a far read or write ends right after it (see stopTheWorldKeep). */
+    static final boolean KEEP = !"false".equalsIgnoreCase(System.getProperty("difflux.keepPauses"));
+    /** The thread holding a pause until its next safepoint, or null. */
+    private static volatile Thread stickyOwner;
+    private static long stickyT0, stickyT1;
+    public static long keptPauses;
+
+    /** Ends a pause kept since the last unit of work (called by its owner). */
+    static void releaseSticky() {
+        synchronized (LOCK) {
+            if (stickyOwner != Thread.currentThread()) {
+                return;
+            }
+            stickyOwner = null;
+            stopRequested = false;
+            stopOwner = null;
+            stwCount++;
+            final long now = System.nanoTime();
+            stwNanos += now - stickyT0;
+            avgStopNanos += ((now - stickyT1) - avgStopNanos) / 16;
+            LOCK.notifyAll();
         }
     }
 
@@ -1218,6 +1273,9 @@ public final class Islands {
 
     /** Per-thread scratch state back to its defaults after a unit of island work (also after an exception). */
     private static void resetThreadState(final IslandThread self) {
+        if (stickyOwner == Thread.currentThread()) {
+            releaseSticky();
+        }
         if (self != null) {
             self.resetState();
         } else {
@@ -1276,6 +1334,9 @@ public final class Islands {
     // Diffract start
     /** Like helperFor, for use inside an island phase: read-only work over [0, n) on the helper threads and the caller. */
     static void flatFor(final Island is, final int n, final int grain, final diffluence.Workers.RangeBody body) {
+        if (stickyOwner == Thread.currentThread()) {
+            releaseSticky(); // helpers can't start while this thread holds a pause
+        }
         final int chunks = Math.max(1, Math.min(HELPERS + 1, (n + grain - 1) / Math.max(1, grain)));
         if (chunks <= 1 || HELPERS == 0) {
             body.run(0, n);
@@ -1343,6 +1404,9 @@ public final class Islands {
                                          final int subShift, final java.util.function.Consumer<T> body) {
         if (items.isEmpty()) {
             return;
+        }
+        if (stickyOwner == Thread.currentThread()) {
+            releaseSticky(); // helpers can't start while this thread holds a pause
         }
         ensureHelpers();
         @SuppressWarnings("unchecked")
@@ -1847,6 +1911,15 @@ public final class Islands {
                 Thread.currentThread().interrupt();
             }
         } finally {
+            if (stickyOwner != null) {
+                synchronized (LOCK) { // a pause kept past its owner's last unit of work ends with the phase
+                    stickyOwner = null;
+                    stopRequested = false;
+                    stopOwner = null;
+                    stwCount++;
+                    LOCK.notifyAll();
+                }
+            }
             PARALLEL = false;
             job = null;
             abort = false; // a failure is thrown by finish()
@@ -1950,7 +2023,7 @@ public final class Islands {
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
                 + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
-                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " handoffs=" + handoffs
-                + PluginSafety.pauseSummary() + (Reach.CHECK || !Reach.VIOLATIONS.isEmpty() ? " " + Reach.summary() : "");
+                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " handoffs=" + handoffs + " keptPauses=" + keptPauses
+                + PluginSafety.pauseSummary() + " " + Reach.summary();
     }
 }

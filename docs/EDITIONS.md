@@ -50,8 +50,8 @@ The multicore engine from [Difflux](https://github.com/HabsW/DiffluxMC):
   Anything that reaches further pauses the other islands and runs alone: teleports, portals, command blocks,
   chunk loads, plugin listeners, long mob searches and paths (for example after raising a mob's follow range),
   big explosions, piston chains that leave the island, lightning rods, structure searches, beacons and conduits.
-  A block read, a block write or an entity added past the limit also runs with the others paused and is logged
-  once. So does the tick of a mob whose target, owner or leash holder is past the limit, of a projectile whose
+  A block, fluid, block entity or heightmap read, a block write or an entity added past the limit also runs with
+  the others paused, until the end of that unit of work (one entity, one block tick), and is logged once. So does the tick of a mob whose target, owner or leash holder is past the limit, of a projectile whose
   thrower is, and of an entity a plugin moved far during the tick. `-Ddifflux.checkReach=true` logs other accesses
   past these limits too (for testing, slow).
 - A pause can't deadlock on a lock (a `synchronized` monitor or a `java.util.concurrent` lock, also through chains of

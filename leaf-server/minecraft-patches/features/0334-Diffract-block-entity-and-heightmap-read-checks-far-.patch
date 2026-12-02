@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 22:47:22 +0100
+Subject: [PATCH] Diffract: block entity and heightmap read checks, far-read
+ pauses kept to the end of the unit
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index 8b2e2e4fb3a9d6f780a5beb34da678237395c411..4c0d8a0b26cbd36d311c090b3a605fe1431249ba 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -438,7 +438,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+     }
+ 
+     protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
+-        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopWrite(this.world, Mth.floor(entity.getX()) >> 4, Mth.floor(entity.getZ()) >> 4)) return difflux.Islands.stopTheWorld(() -> this.addEntity(entity, fromDisk, event)); // Difflux - an entity added past the island's limit
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopWrite(this.world, Mth.floor(entity.getX()) >> 4, Mth.floor(entity.getZ()) >> 4)) return difflux.Islands.stopTheWorldKeep(() -> this.addEntity(entity, fromDisk, event)); // Difflux - an entity added past the island's limit
+         final BlockPos pos = entity.blockPosition();
+         final int sectionX = pos.getX() >> 4;
+         final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 8ea6b34aa9038160c0a2caa1a17d1c09bd072bee..9501fcb997a17e437fb2b27fd5afcaed5906faf2 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -1385,7 +1385,9 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         int y;
+         if (x >= -30000000 && z >= -30000000 && x < 30000000 && z < 30000000) {
+             if (this.hasChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z))) {
+-                y = this.getChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z)).getHeight(type, x & 15, z & 15) + 1;
++                final net.minecraft.world.level.chunk.ChunkAccess diffluxChunk = this.getChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z)); // Difflux
++                if (difflux.Islands.PARALLEL && diffluxChunk instanceof LevelChunk lc && difflux.Reach.mustStopRead(lc)) return difflux.Islands.stopTheWorldKeep(() -> this.getHeight(type, x, z)); // Difflux - heightmap read past the island's limit
++                y = diffluxChunk.getHeight(type, x & 15, z & 15) + 1;
+             } else {
+                 y = this.getMinY();
+             }
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index ad6a4387b7135febb12ce1b95f1fb52be8dd86d9..b5481d1267d1e2620b2bb3a77122b58b097b2df8 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -330,7 +330,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public BlockState getBlockStateFinal(final int x, final int y, final int z) {
+-        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorld(() -> this.getBlockStateFinal(x, y, z)); // Difflux - a read past the island's limit runs with the world paused
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorldKeep(() -> this.getBlockStateFinal(x, y, z)); // Difflux - a read past the island's limit runs with the world paused
+         difflux.Reach.readChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         // Copied and modified from below
+         // Leaf start - optimize LevelChunk#getBlockStateFinal
+@@ -420,7 +420,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public FluidState getFluidState(final int x, final int y, final int z) {
+-        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorld(() -> this.getFluidState(x, y, z)); // Difflux - a read past the island's limit runs with the world paused
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorldKeep(() -> this.getFluidState(x, y, z)); // Difflux - a read past the island's limit runs with the world paused
+         difflux.Reach.readChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         // try { // Paper start - Perf: Optimise Chunk#getFluid
+             int sectionIndex = this.getSectionIndex(y);
+@@ -444,7 +444,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+     @Override
+     public @Nullable BlockState setBlockState(final BlockPos pos, final BlockState state, final @Block.UpdateFlags int flags) {
+-        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopWrite(this.level, this.locX, this.locZ)) return difflux.Islands.stopTheWorld(() -> this.setBlockState(pos, state, flags)); // Difflux - a write past the island's limit
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopWrite(this.level, this.locX, this.locZ)) return difflux.Islands.stopTheWorldKeep(() -> this.setBlockState(pos, state, flags)); // Difflux - a write past the island's limit
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, pos, "Updating block asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         int y = pos.getY();
+         LevelChunkSection section = this.getSection(this.getSectionIndex(y));
+@@ -556,6 +556,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public @Nullable BlockEntity getBlockEntity(final BlockPos pos, final LevelChunk.EntityCreationType creationType) {
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorldKeep(() -> this.getBlockEntity(pos, creationType)); // Difflux - a read past the island's limit runs with the world paused
+         // CraftBukkit start
+         BlockEntity blockEntity = this.level.capturedBlockEntities.get(pos);
+         if (blockEntity == null) {

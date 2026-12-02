@@ -242,6 +242,37 @@ public final class PluginSafety {
             if (depth < 3 && SCAN_INTO.get(c) && holdsPluginCode(v, depth + 1)) {
                 return true;
             }
+            if (depth < 3 && holdsPluginElements(v, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The first elements of a collection, map or array a goal holds (a list of plugin predicates, for example). */
+    private static boolean holdsPluginElements(final Object v, final int depth) {
+        final Iterable<?> elements;
+        if (v instanceof java.util.Collection<?> c) {
+            elements = c;
+        } else if (v instanceof Map<?, ?> m) {
+            elements = m.values();
+        } else if (v instanceof Object[] a) {
+            elements = Arrays.asList(a);
+        } else {
+            return false;
+        }
+        try {
+            int n = 0;
+            for (final Object e : elements) {
+                if (++n > 32) {
+                    break;
+                }
+                if (e != null && (KIND.get(e.getClass()) == PLUGIN || (SCAN_INTO.get(e.getClass()) && holdsPluginCode(e, depth)))) {
+                    return true;
+                }
+            }
+        } catch (final RuntimeException ignored) {
+            // changed while scanning: treated as no plugin code
         }
         return false;
     }
@@ -307,12 +338,33 @@ public final class PluginSafety {
 
     private static final java.util.concurrent.ConcurrentHashMap<Plugin, Set<String>> SAFE_LISTENERS_BY_PLUGIN = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private static boolean safeListener(final Plugin p, final org.bukkit.event.Event event) {
-        if (SAFE_LISTENERS.isEmpty()) {
-            return false;
+    /**
+     * Events whose listeners a plugin trusts: {@code difflux-island-safe-events: [BlockPhysicsEvent, ...]} in its
+     * plugin.yml or paper-plugin.yml (its author's promise), plus the server owner's -Ddifflux.islandSafeListeners.
+     */
+    private static Set<String> safeEvents(final Plugin plugin) {
+        final Set<String> out = new HashSet<>(SAFE_LISTENERS.getOrDefault(plugin.getName().toLowerCase(java.util.Locale.ROOT), Set.of()));
+        if (plugin instanceof JavaPlugin jp && !FORCE_UNSAFE.contains(plugin.getName().toLowerCase(java.util.Locale.ROOT))) {
+            for (final String file : Arrays.asList("paper-plugin.yml", "plugin.yml")) {
+                try (InputStream in = jp.getResource(file)) {
+                    if (in != null && new org.yaml.snakeyaml.Yaml().load(new InputStreamReader(in, StandardCharsets.UTF_8)) instanceof Map<?, ?> map
+                            && map.get("difflux-island-safe-events") instanceof java.util.List<?> list) {
+                        for (final Object o : list) {
+                            if (o != null) {
+                                out.add(o.toString().trim().toLowerCase(java.util.Locale.ROOT));
+                            }
+                        }
+                    }
+                } catch (final Exception ignored) {
+                    // unreadable descriptor: nothing trusted
+                }
+            }
         }
-        final Set<String> events = SAFE_LISTENERS_BY_PLUGIN.computeIfAbsent(p,
-                k -> SAFE_LISTENERS.getOrDefault(k.getName().toLowerCase(java.util.Locale.ROOT), Set.of()));
+        return out.isEmpty() ? Set.of() : out;
+    }
+
+    private static boolean safeListener(final Plugin p, final org.bukkit.event.Event event) {
+        final Set<String> events = SAFE_LISTENERS_BY_PLUGIN.computeIfAbsent(p, PluginSafety::safeEvents);
         if (events.isEmpty()) {
             return false;
         }

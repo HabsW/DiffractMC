@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5 (Leaf 26.3, Paper 26.3)
+
+- High edition: a pause for a read or write past an island's limit lasts until the end of that unit of work; block
+  entity and heightmap reads are checked too
+- High edition: the plugin-code scan also looks into collections, maps and arrays; plugin authors can list
+  island-safe events in plugin.yml (`difflux-island-safe-events`)
+- `/difflux` shows read and write pauses
+- Short tests only; longer soaks still to come
+
 ## 0.1.4 (Leaf 26.3, Paper 26.3)
 
 - High edition: block and fluid reads past an island's limit run with the other islands paused (before, only writes

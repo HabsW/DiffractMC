@@ -360,6 +360,14 @@ public final class Reach {
         for (final LongAdder a : VIOLATIONS.values()) {
             total += a.sum();
         }
-        return "reachViolations=" + total + " sites=" + VIOLATIONS.size();
+        long reads = 0, writes = 0;
+        for (final java.util.Map.Entry<String, LongAdder> e : VIOLATIONS.entrySet()) {
+            if (e.getKey().startsWith("read-paused ")) {
+                reads += e.getValue().sum();
+            } else if (e.getKey().startsWith("write-paused ")) {
+                writes += e.getValue().sum();
+            }
+        }
+        return "readPauses=" + reads + " writePauses=" + writes + " reachViolations=" + (total - reads - writes) + " sites=" + VIOLATIONS.size();
     }
 }
