@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 23:20:22 +0100
+Subject: [PATCH] Diffract: far links from brain memories, hurt-by and owners;
+ plugin code tracking
+
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 48f1641910fd6ecdedcb9febd8a0a772cd498789..d3eaa3bf2d3cbfb9d4257d302479b21561745290 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -40,6 +40,10 @@ public class Brain<E extends LivingEntity> implements net.caffeinemc.mods.lithiu
+     private long memoryModCount = 1L; // Leaf - Lithium - Reduce Brain memories lookup
+     // Leaf start - Replace brain maps with optimized collection
+     private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = new it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap<>();
++
++    public java.util.Collection<MemorySlot<?>> diffluxMemorySlots() { // Difflux - far-link check (difflux.Reach.linksFar)
++        return this.memories.values();
++    }
+     private final Map<SensorType<? extends Sensor<? super E>>, Sensor<? super E>> sensors = new it.unimi.dsi.fastutil.objects.Reference2ReferenceArrayMap<>();
+     private final Map<Integer, Map<Activity, Set<BehaviorControl<? super E>>>> availableBehaviorsByPriority = new it.unimi.dsi.fastutil.objects.Object2ObjectRBTreeMap<>();
+     private @Nullable EnvironmentAttribute<Activity> schedule;

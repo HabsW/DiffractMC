@@ -1,0 +1,2268 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 23:20:22 +0100
+Subject: [PATCH] Diffract: shared plugin lock mode, ownership checks in entity
+ handles, world getters and thread checks
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
+index fd01232223ab19fd60c520b449a8e59fecb4f675..176b05239cd85056f9e7c3a2795f34e21c9ab295 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
+@@ -203,46 +203,57 @@ public class TickThread extends Thread {
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final BlockPos pos) {
++        difflux.PluginSafety.claim(world, pos.getX() >> 4, pos.getZ() >> 4, pos.getX() >> 4, pos.getZ() >> 4); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final BlockPos pos, final int blockRadius) {
++        difflux.PluginSafety.claim(world, (pos.getX() - blockRadius) >> 4, (pos.getZ() - blockRadius) >> 4, (pos.getX() + blockRadius) >> 4, (pos.getZ() + blockRadius) >> 4); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final ChunkPos pos) {
++        difflux.PluginSafety.claim(world, pos.x(), pos.z(), pos.x(), pos.z()); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final Vec3 pos) {
++        difflux.PluginSafety.claim(world, net.minecraft.util.Mth.floor(pos.x) >> 4, net.minecraft.util.Mth.floor(pos.z) >> 4, net.minecraft.util.Mth.floor(pos.x) >> 4, net.minecraft.util.Mth.floor(pos.z) >> 4); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final int chunkX, final int chunkZ) {
++        difflux.PluginSafety.claim(world, chunkX, chunkZ, chunkX, chunkZ); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final AABB aabb) {
++        difflux.PluginSafety.claim(world, net.minecraft.util.Mth.floor(aabb.minX) >> 4, net.minecraft.util.Mth.floor(aabb.minZ) >> 4, net.minecraft.util.Mth.floor(aabb.maxX) >> 4, net.minecraft.util.Mth.floor(aabb.maxZ) >> 4); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final double blockX, final double blockZ) {
++        difflux.PluginSafety.claim(world, net.minecraft.util.Mth.floor(blockX) >> 4, net.minecraft.util.Mth.floor(blockZ) >> 4, net.minecraft.util.Mth.floor(blockX) >> 4, net.minecraft.util.Mth.floor(blockZ) >> 4); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final Vec3 position, final Vec3 deltaMovement, final int buffer) {
++        difflux.PluginSafety.claim(world, (net.minecraft.util.Mth.floor(Math.min(position.x, position.x + deltaMovement.x)) - buffer) >> 4, (net.minecraft.util.Mth.floor(Math.min(position.z, position.z + deltaMovement.z)) - buffer) >> 4, (net.minecraft.util.Mth.floor(Math.max(position.x, position.x + deltaMovement.x)) + buffer) >> 4, (net.minecraft.util.Mth.floor(Math.max(position.z, position.z + deltaMovement.z)) + buffer) >> 4); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final int fromChunkX, final int fromChunkZ, final int toChunkX, final int toChunkZ) {
++        difflux.PluginSafety.claim(world, Math.min(fromChunkX, toChunkX), Math.min(fromChunkZ, toChunkZ), Math.max(fromChunkX, toChunkX), Math.max(fromChunkZ, toChunkZ)); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Level world, final int chunkX, final int chunkZ, final int radius) {
++        difflux.PluginSafety.claim(world, chunkX - radius, chunkZ - radius, chunkX + radius, chunkZ + radius); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(world); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+     public static boolean isTickThreadFor(final Entity entity) {
++        difflux.PluginSafety.claimed(entity); // Difflux - plugin code past its island pauses the world first
+         return isTickThreadFor(entity.level()); // Leaf - SparklyPaper - parallel world ticking - use methods for what they were made for
+     }
+ 
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index a1054123305234f9b8dde07099270ad18da0b2f0..29671d34140ea30fad6cdf9c8f9b08cd774a8e08 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -45,9 +45,10 @@ class PaperEventManager {
+         }
+ 
+         // Difflux start - plugin listeners run with every other island stopped, so they see the world as on Paper
+-        if (listeners.length > 0 && difflux.Islands.mustStop()
++        if (listeners.length > 0 && difflux.Islands.mustStop() && !difflux.Islands.inPluginCode()
+             && (difflux.Islands.mustStopChecker() || !difflux.PluginSafety.allIslandSafe(event, listeners))) { // island-safe plugins run inline (not inside a checkerboard sub-phase)
+             difflux.PluginSafety.countPause(event, listeners);
++            if (difflux.PluginSafety.PLUGIN_LOCK) { difflux.PluginSafety.runPluginCode(() -> this.callEvent(event)); return; } // -Ddifflux.pluginLock: shared plugin lock instead of a pause
+             difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
+             return;
+         }
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+index 124420f4adf0bd27e9b84b81f9d5e10eeab2d7e0..4af198cd2ee652318ce545cbe1c63bc0fbd9a8e7 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+@@ -178,6 +178,7 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+ 
+     @Override
+     public List<Entity> getEntities() {
++        difflux.PluginSafety.claimWorld(); // Difflux - a whole world: plugin code pauses the world first
+         List<Entity> list = new ArrayList<>();
+ 
+         this.getNMSEntities().forEach(entity -> {
+@@ -194,6 +195,7 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+ 
+     @Override
+     public List<LivingEntity> getLivingEntities() {
++        difflux.PluginSafety.claimWorld(); // Difflux - a whole world: plugin code pauses the world first
+         List<LivingEntity> list = new ArrayList<>();
+ 
+         this.getNMSEntities().forEach(entity -> {
+@@ -211,6 +213,7 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+     @Override
+     @SuppressWarnings("unchecked")
+     public <T extends Entity> Collection<T> getEntitiesByClass(Class<T> clazz) {
++        difflux.PluginSafety.claimWorld(); // Difflux - a whole world: plugin code pauses the world first
+         Collection<T> list = new ArrayList<T>();
+ 
+         this.getNMSEntities().forEach(entity -> {
+@@ -232,6 +235,7 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+ 
+     @Override
+     public Collection<Entity> getEntitiesByClasses(Class<?>... classes) {
++        difflux.PluginSafety.claimWorld(); // Difflux - a whole world: plugin code pauses the world first
+         Collection<Entity> list = new ArrayList<>();
+ 
+         this.getNMSEntities().forEach(entity -> {
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/AbstractProjectile.java b/src/main/java/org/bukkit/craftbukkit/entity/AbstractProjectile.java
+index 72863de5d5a135cea571b59f20bb3690087b0bda..2acb040b8217fe993670592e885e887171bd3638 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/AbstractProjectile.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/AbstractProjectile.java
+@@ -14,7 +14,7 @@ public abstract class AbstractProjectile extends CraftEntity implements Projecti
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.Projectile getHandle() {
+-        return (net.minecraft.world.entity.projectile.Projectile) this.entity;
++        return (net.minecraft.world.entity.projectile.Projectile) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractArrow.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractArrow.java
+index 07d69dca2c29d7d9993d1cd9027ecea3a5b964f6..ba429f234a1b17e1cd0474b10ab4eb58acbc6500 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractArrow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractArrow.java
+@@ -24,7 +24,7 @@ public abstract class CraftAbstractArrow extends AbstractProjectile implements A
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.arrow.AbstractArrow getHandle() {
+-        return (net.minecraft.world.entity.projectile.arrow.AbstractArrow) this.entity;
++        return (net.minecraft.world.entity.projectile.arrow.AbstractArrow) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCow.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCow.java
+index 7bbd895b8c2a9b9a40ae55d9353b1293a78afe4f..ca53e81520a6c2ef3a0676447aac28ae6a190954 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCow.java
+@@ -13,6 +13,6 @@ public abstract class CraftAbstractCow extends CraftAnimals implements AbstractC
+ 
+     @Override
+     public net.minecraft.world.entity.animal.cow.AbstractCow getHandle() {
+-        return (net.minecraft.world.entity.animal.cow.AbstractCow) this.entity;
++        return (net.minecraft.world.entity.animal.cow.AbstractCow) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCubeMob.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCubeMob.java
+index cdc00e62610beab04b3a054de627de5c6da96dde..d9a0ebd4c871f5a8d29932e83d6956dcdf46d0c3 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCubeMob.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractCubeMob.java
+@@ -10,7 +10,7 @@ public abstract class CraftAbstractCubeMob extends CraftMob implements AbstractC
+ 
+     @Override
+     public net.minecraft.world.entity.monster.cubemob.AbstractCubeMob getHandle() {
+-        return (net.minecraft.world.entity.monster.cubemob.AbstractCubeMob) this.entity;
++        return (net.minecraft.world.entity.monster.cubemob.AbstractCubeMob) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractHorse.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractHorse.java
+index 0e4cacf29d0c860ce7e295f8dd53b9cdee524b17..bf6a982bb732844ab52f8130371f27226a38a995 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractHorse.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractHorse.java
+@@ -21,7 +21,7 @@ public abstract class CraftAbstractHorse extends CraftAnimals implements Abstrac
+ 
+     @Override
+     public net.minecraft.world.entity.animal.equine.AbstractHorse getHandle() {
+-        return (net.minecraft.world.entity.animal.equine.AbstractHorse) this.entity;
++        return (net.minecraft.world.entity.animal.equine.AbstractHorse) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractNautilus.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractNautilus.java
+index 600d59ceebf1ef82d9b69c1e2402d2e749d8dbf4..78c5508d261e8aec7be5166d1f1dec2c145b9491 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractNautilus.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractNautilus.java
+@@ -15,7 +15,7 @@ public class CraftAbstractNautilus extends CraftTameableAnimal implements org.bu
+ 
+     @Override
+     public AbstractNautilus getHandle() {
+-        return (AbstractNautilus) this.entity;
++        return (AbstractNautilus) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractSkeleton.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractSkeleton.java
+index 879f57922cc04b553328fa1fe2f83afb4663db0b..330ed84a0331e051cb6af11df232bf6bdd8ade91 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractSkeleton.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractSkeleton.java
+@@ -12,7 +12,7 @@ public abstract class CraftAbstractSkeleton extends CraftMonster implements Abst
+ 
+     @Override
+     public net.minecraft.world.entity.monster.skeleton.AbstractSkeleton getHandle() {
+-        return (net.minecraft.world.entity.monster.skeleton.AbstractSkeleton) this.entity;
++        return (net.minecraft.world.entity.monster.skeleton.AbstractSkeleton) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractVillager.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractVillager.java
+index 6add47c0e3e0d1383d6a1079d47c310f3a2b0ac9..c3a9a017c79e5dfdbcc814dfd1bdf967ec585cbc 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractVillager.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractVillager.java
+@@ -17,7 +17,7 @@ public abstract class CraftAbstractVillager extends CraftAgeable implements Craf
+ 
+     @Override
+     public net.minecraft.world.entity.npc.villager.AbstractVillager getHandle() {
+-        return (Villager) this.entity;
++        return (Villager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractWindCharge.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractWindCharge.java
+index ebb86537367288fd50c71cf37e2efe9179decd82..2d5d19ab6a0ea8196c03bc8790501f83d18fc992 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractWindCharge.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAbstractWindCharge.java
+@@ -11,7 +11,7 @@ public abstract class CraftAbstractWindCharge extends CraftFireball implements A
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge getHandle() {
+-        return (net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge) this.entity;
++        return (net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAgeable.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAgeable.java
+index 32c9fa700a58772605037c37c79eeaf4685d7264..815e091f3c68023715d380007bca0945cf647557 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAgeable.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAgeable.java
+@@ -12,7 +12,7 @@ public class CraftAgeable extends CraftCreature implements Ageable {
+ 
+     @Override
+     public AgeableMob getHandle() {
+-        return (AgeableMob) this.entity;
++        return (AgeableMob) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAllay.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAllay.java
+index dc87bacd4c6a4675bf2b14e922b4bfb6243e4ebc..1129b83328012a60a11b21a649a7f17ba2b6aab1 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAllay.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAllay.java
+@@ -18,7 +18,7 @@ public class CraftAllay extends CraftCreature implements org.bukkit.entity.Allay
+ 
+     @Override
+     public Allay getHandle() {
+-        return (Allay) this.entity;
++        return (Allay) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAmbient.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAmbient.java
+index 2cf667d8faf98e429621707703c9e5a73bf3b25f..e978b882095468e78343a51170534c9ababd22ab 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAmbient.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAmbient.java
+@@ -11,6 +11,6 @@ public class CraftAmbient extends CraftMob implements Ambient {
+ 
+     @Override
+     public AmbientCreature getHandle() {
+-        return (AmbientCreature) this.entity;
++        return (AmbientCreature) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAnimals.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAnimals.java
+index e10748f9d1cec70b57b229aa416fa00606173029..c8da681cbda29de2dfe0d83248310cd028a9f9aa 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAnimals.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAnimals.java
+@@ -19,7 +19,7 @@ public class CraftAnimals extends CraftAgeable implements Animals {
+ 
+     @Override
+     public Animal getHandle() {
+-        return (Animal) this.entity;
++        return (Animal) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAreaEffectCloud.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAreaEffectCloud.java
+index 89d3feb74f394ad1f8498fd47d80312b7d54ca68..2a6a9381d26eb08efc252e375a3b3b695019c321 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAreaEffectCloud.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAreaEffectCloud.java
+@@ -34,7 +34,7 @@ public class CraftAreaEffectCloud extends CraftEntity implements AreaEffectCloud
+ 
+     @Override
+     public net.minecraft.world.entity.AreaEffectCloud getHandle() {
+-        return (net.minecraft.world.entity.AreaEffectCloud) this.entity;
++        return (net.minecraft.world.entity.AreaEffectCloud) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftArmadillo.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftArmadillo.java
+index e7aa85589b6c669916e5f36cfb4a0b6df27e7c68..7530caea1aa085bc77711140cd8cf0f9dfa2c461 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftArmadillo.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftArmadillo.java
+@@ -13,7 +13,7 @@ public class CraftArmadillo extends CraftAnimals implements Armadillo {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.armadillo.Armadillo getHandle() {
+-        return (net.minecraft.world.entity.animal.armadillo.Armadillo) this.entity;
++        return (net.minecraft.world.entity.animal.armadillo.Armadillo) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftArmorStand.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftArmorStand.java
+index ac3550c65ca4f44443fe46e3ed3bf548007d936b..f561781608414f57e3d0b55c087fee71b7c65fc5 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftArmorStand.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftArmorStand.java
+@@ -17,7 +17,7 @@ public class CraftArmorStand extends CraftLivingEntity implements ArmorStand {
+ 
+     @Override
+     public net.minecraft.world.entity.decoration.ArmorStand getHandle() {
+-        return (net.minecraft.world.entity.decoration.ArmorStand) this.entity;
++        return (net.minecraft.world.entity.decoration.ArmorStand) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftArrow.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftArrow.java
+index 332ae05a221a4ed20cea7ae49ccee0d3cbaef18a..03f97a6336604acdfce83fac9c22e3d85c2512aa 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftArrow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftArrow.java
+@@ -26,7 +26,7 @@ public class CraftArrow extends CraftAbstractArrow implements Arrow {
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.arrow.Arrow getHandle() {
+-        return (net.minecraft.world.entity.projectile.arrow.Arrow) this.entity;
++        return (net.minecraft.world.entity.projectile.arrow.Arrow) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftAxolotl.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftAxolotl.java
+index a77124dfb9816981b87bdd88cdf03ecbca9b504f..4c993ca5224f77a51f420d6d3d038b35441634a0 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftAxolotl.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftAxolotl.java
+@@ -12,7 +12,7 @@ public class CraftAxolotl extends CraftAnimals implements Axolotl, io.papermc.pa
+ 
+     @Override
+     public net.minecraft.world.entity.animal.axolotl.Axolotl getHandle() {
+-        return (net.minecraft.world.entity.animal.axolotl.Axolotl) this.entity;
++        return (net.minecraft.world.entity.animal.axolotl.Axolotl) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBat.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBat.java
+index c600f4798761a5675808f66db2635e5105ddcaaa..efe5974a200eae4ed18951be685b1a91c901f22e 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBat.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBat.java
+@@ -11,7 +11,7 @@ public class CraftBat extends CraftAmbient implements Bat {
+ 
+     @Override
+     public net.minecraft.world.entity.ambient.Bat getHandle() {
+-        return (net.minecraft.world.entity.ambient.Bat) this.entity;
++        return (net.minecraft.world.entity.ambient.Bat) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBee.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBee.java
+index bc6dae85f708d3c33538e10854219b8b12f33b8d..9f68f1b03fce79ea7b4a3dae6e1f5ac7c6cb036d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBee.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBee.java
+@@ -15,7 +15,7 @@ public class CraftBee extends CraftAnimals implements Bee {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.bee.Bee getHandle() {
+-        return (net.minecraft.world.entity.animal.bee.Bee) this.entity;
++        return (net.minecraft.world.entity.animal.bee.Bee) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBlaze.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBlaze.java
+index afd698a2f700b8de6bbc22971f67f1f57cbfb9a6..1c20eb3926597c1054613d116c0ab24e7acee9da 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBlaze.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBlaze.java
+@@ -10,6 +10,6 @@ public class CraftBlaze extends CraftMonster implements Blaze {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Blaze getHandle() {
+-        return (net.minecraft.world.entity.monster.Blaze) this.entity;
++        return (net.minecraft.world.entity.monster.Blaze) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockAttachedEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockAttachedEntity.java
+index 1ccb370e7bfb94ace9e574484c7917ef6d7fe8e7..091dd6b033f2d5666058d05718795c7e6f0ca3aa 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockAttachedEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockAttachedEntity.java
+@@ -10,6 +10,6 @@ public class CraftBlockAttachedEntity extends CraftEntity {
+ 
+     @Override
+     public BlockAttachedEntity getHandle() {
+-        return (BlockAttachedEntity) this.entity;
++        return (BlockAttachedEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockDisplay.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockDisplay.java
+index 173a6cce4593adf184b557fc783941471db642f5..09b0ac26adc9de424a0460519aad7fd0a7f1a542 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockDisplay.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBlockDisplay.java
+@@ -14,7 +14,7 @@ public class CraftBlockDisplay extends CraftDisplay implements BlockDisplay {
+ 
+     @Override
+     public net.minecraft.world.entity.Display.BlockDisplay getHandle() {
+-        return (net.minecraft.world.entity.Display.BlockDisplay) this.entity;
++        return (net.minecraft.world.entity.Display.BlockDisplay) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBoat.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBoat.java
+index c28655fa74e62e413263677f8b9ad1dab4ac3c4c..9731f5b0b1a3c528e4f48191212b2e1043db3bee 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBoat.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBoat.java
+@@ -15,7 +15,7 @@ public abstract class CraftBoat extends CraftVehicle implements Boat, io.papermc
+ 
+     @Override
+     public AbstractBoat getHandle() {
+-        return (AbstractBoat) this.entity;
++        return (AbstractBoat) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBogged.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBogged.java
+index a2eab26f3b79d06696cba8e9fe5f1f585617c469..90954137b531dd4cae382e50728d770bf97b3e12 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBogged.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBogged.java
+@@ -12,7 +12,7 @@ public class CraftBogged extends CraftAbstractSkeleton implements Bogged, io.pap
+ 
+     @Override
+     public net.minecraft.world.entity.monster.skeleton.Bogged getHandle() {
+-        return (net.minecraft.world.entity.monster.skeleton.Bogged) this.entity;
++        return (net.minecraft.world.entity.monster.skeleton.Bogged) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBreeze.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBreeze.java
+index 3daecbbcc55d27f6b87783fd42f770e9224f7a1b..9690aea4991a03c8f2d9da3ed764c06f5b4ce3c1 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBreeze.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBreeze.java
+@@ -11,7 +11,7 @@ public class CraftBreeze extends CraftMonster implements Breeze {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.breeze.Breeze getHandle() {
+-        return (net.minecraft.world.entity.monster.breeze.Breeze) this.entity;
++        return (net.minecraft.world.entity.monster.breeze.Breeze) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     /* // TODO - snapshot - reimplement? but without reintroducing MC-199589
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftBreezeWindCharge.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftBreezeWindCharge.java
+index 416d0c45a7024cd91b28c5fe7839f9c6a378c3f7..b4a6627c87ba3f2d68a8df9f441b0ad7089b2dc7 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftBreezeWindCharge.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftBreezeWindCharge.java
+@@ -10,6 +10,6 @@ public class CraftBreezeWindCharge extends CraftAbstractWindCharge implements Br
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.BreezeWindCharge getHandle() {
+-        return (net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.BreezeWindCharge) this.entity;
++        return (net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.BreezeWindCharge) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCamel.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCamel.java
+index 93d7fde68469cb015e22779b83ded336be849dde..8865cbc4a8c902f0657adbaba9abc5ab09c7e18a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCamel.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCamel.java
+@@ -13,7 +13,7 @@ public class CraftCamel extends CraftAbstractHorse implements Camel {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.camel.Camel getHandle() {
+-        return (net.minecraft.world.entity.animal.camel.Camel) this.entity;
++        return (net.minecraft.world.entity.animal.camel.Camel) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCamelHusk.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCamelHusk.java
+index 930d1110e27df7472a686e68079395b745c79fca..d5fb01a1e5bd76b035cb9f9a32fd407f1480e8af 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCamelHusk.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCamelHusk.java
+@@ -10,6 +10,6 @@ public class CraftCamelHusk extends CraftCamel implements org.bukkit.entity.Came
+ 
+     @Override
+     public CamelHusk getHandle() {
+-        return (CamelHusk) this.entity;
++        return (CamelHusk) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCat.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCat.java
+index 8eb1d46ec22115020bc4e7cbf2ee1729ec3c876d..ee862ad7e4e88f9afb79dcc8ec4cc584a3d0ea97 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCat.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCat.java
+@@ -20,7 +20,7 @@ public class CraftCat extends CraftTameableAnimal implements Cat {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.feline.Cat getHandle() {
+-        return (net.minecraft.world.entity.animal.feline.Cat) this.entity;
++        return (net.minecraft.world.entity.animal.feline.Cat) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCaveSpider.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCaveSpider.java
+index 6e75b9518192299d88a9a7e5c32a616cb6e46f86..1c344a1bc2572108b5174be0ca11a161b41ad539 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCaveSpider.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCaveSpider.java
+@@ -10,6 +10,6 @@ public class CraftCaveSpider extends CraftSpider implements CaveSpider {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.spider.CaveSpider getHandle() {
+-        return (net.minecraft.world.entity.monster.spider.CaveSpider) this.entity;
++        return (net.minecraft.world.entity.monster.spider.CaveSpider) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftChestBoat.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftChestBoat.java
+index f5d08b94073e8b74ab4f28f7e35bdefffd04cc33..2e6576f722f8c0aff4a81e771f5878273abd4d73 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftChestBoat.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftChestBoat.java
+@@ -13,7 +13,7 @@ public abstract class CraftChestBoat extends CraftBoat implements org.bukkit.ent
+ 
+     @Override
+     public AbstractChestBoat getHandle() {
+-        return (AbstractChestBoat) this.entity;
++        return (AbstractChestBoat) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftChestedHorse.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftChestedHorse.java
+index 166dba85fe908e88da009a7a8d8f72698658b725..0ccdeffaa0a9a1077df0a2d8a338a5772791a581 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftChestedHorse.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftChestedHorse.java
+@@ -12,7 +12,7 @@ public abstract class CraftChestedHorse extends CraftAbstractHorse implements Ch
+ 
+     @Override
+     public AbstractChestedHorse getHandle() {
+-        return (AbstractChestedHorse) this.entity;
++        return (AbstractChestedHorse) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftChicken.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftChicken.java
+index 855ddda60c1a34ee3ed23ff1daed8f529d079d71..246869fc466487642e8819cfb7a41901c4ea8754 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftChicken.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftChicken.java
+@@ -20,7 +20,7 @@ public class CraftChicken extends CraftAnimals implements Chicken {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.chicken.Chicken getHandle() {
+-        return (net.minecraft.world.entity.animal.chicken.Chicken) this.entity;
++        return (net.minecraft.world.entity.animal.chicken.Chicken) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCod.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCod.java
+index d26545a066a2c0cf60ea1f07f3e3cfaaf35ead81..f5c05af983d6b8c5692476b65732259a28fb3f2f 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCod.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCod.java
+@@ -11,6 +11,6 @@ public class CraftCod extends io.papermc.paper.entity.PaperSchoolableFish implem
+ 
+     @Override
+     public net.minecraft.world.entity.animal.fish.Cod getHandle() {
+-        return (net.minecraft.world.entity.animal.fish.Cod) this.entity;
++        return (net.minecraft.world.entity.animal.fish.Cod) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftComplexPart.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftComplexPart.java
+index e6d884596d20f3e970cc6f089f178e642773290d..9837db0ab61a068695808bbff3431fe195fd1709 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftComplexPart.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftComplexPart.java
+@@ -14,7 +14,7 @@ public class CraftComplexPart extends CraftEntity implements ComplexEntityPart {
+ 
+     @Override
+     public EnderDragonPart getHandle() {
+-        return (EnderDragonPart) this.entity;
++        return (EnderDragonPart) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCopperGolem.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCopperGolem.java
+index ad80d6f7f9099567e173045883217d435d8846cd..b29aa319d69c1f5662dfc05ea7e2a2fef80e3699 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCopperGolem.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCopperGolem.java
+@@ -17,7 +17,7 @@ public class CraftCopperGolem extends CraftGolem implements CopperGolem, PaperSh
+ 
+     @Override
+     public net.minecraft.world.entity.animal.golem.CopperGolem getHandle() {
+-        return (net.minecraft.world.entity.animal.golem.CopperGolem) this.entity;
++        return (net.minecraft.world.entity.animal.golem.CopperGolem) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCow.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCow.java
+index 8403fb7872e3977e21106fba64ce77d6093743d8..a3fbe91efb8a2338de78b30b42585d502b00174d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCow.java
+@@ -20,7 +20,7 @@ public class CraftCow extends CraftAbstractCow implements Cow {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.cow.Cow getHandle() {
+-        return (net.minecraft.world.entity.animal.cow.Cow) this.entity;
++        return (net.minecraft.world.entity.animal.cow.Cow) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreaking.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreaking.java
+index ebdf5c7df9ce8d56463820a04d9768c6c3a2dce6..ca5bc64d76a3f28d16cb92694371e8f939893d8f 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreaking.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreaking.java
+@@ -19,7 +19,7 @@ public class CraftCreaking extends CraftMonster implements org.bukkit.entity.Cre
+ 
+     @Override
+     public Creaking getHandle() {
+-        return (Creaking) this.entity;
++        return (Creaking) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Nullable
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreature.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreature.java
+index c99c1d36ebaa7bb69d578bff29cacbb12a3ad7ed..fb565935b3188b2e8cd4c0a51ad9babaf6b9c7a7 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreature.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreature.java
+@@ -11,6 +11,6 @@ public class CraftCreature extends CraftMob implements Creature {
+ 
+     @Override
+     public PathfinderMob getHandle() {
+-        return (PathfinderMob) this.entity;
++        return (PathfinderMob) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreeper.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreeper.java
+index 2fa2811c3a0afd19ae5ab0b86c679c5062a58ee8..e761578e3fab080d385b74f24d7e791c3954c1c6 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCreeper.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCreeper.java
+@@ -14,7 +14,7 @@ public class CraftCreeper extends CraftMonster implements Creeper {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Creeper getHandle() {
+-        return (net.minecraft.world.entity.monster.Creeper) this.entity;
++        return (net.minecraft.world.entity.monster.Creeper) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftCushion.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftCushion.java
+index c32dde335a36a2d19eab07f3919193967b30c1d5..618083ea328d5790fe0b641fe4a933b3aecbd695 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftCushion.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftCushion.java
+@@ -14,7 +14,7 @@ public class CraftCushion extends CraftBlockAttachedEntity implements Cushion {
+ 
+     @Override
+     public net.minecraft.world.entity.decoration.Cushion getHandle() {
+-        return (net.minecraft.world.entity.decoration.Cushion) this.entity;
++        return (net.minecraft.world.entity.decoration.Cushion) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftDisplay.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftDisplay.java
+index 69e5088b13b72992cb9499dd000b1ca6d7b8a287..9535721e854268a964ac4bf100f4dee500eb4fb6 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftDisplay.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftDisplay.java
+@@ -16,7 +16,7 @@ public class CraftDisplay extends CraftEntity implements Display {
+ 
+     @Override
+     public net.minecraft.world.entity.Display getHandle() {
+-        return (net.minecraft.world.entity.Display) this.entity;
++        return (net.minecraft.world.entity.Display) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftDolphin.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftDolphin.java
+index d844cdae338ae2f92ce25284864360170e49c907..5d911ebf16d633ceb47d264558d8907ee17fa7ca 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftDolphin.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftDolphin.java
+@@ -13,7 +13,7 @@ public class CraftDolphin extends CraftAgeable implements Dolphin {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.dolphin.Dolphin getHandle() {
+-        return (net.minecraft.world.entity.animal.dolphin.Dolphin) this.entity;
++        return (net.minecraft.world.entity.animal.dolphin.Dolphin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftDrowned.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftDrowned.java
+index 45172aaf11bf0a0c92726e3ef83bab4d9ca918fe..f026b74cf236109509c351f0d270df4af6a920a6 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftDrowned.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftDrowned.java
+@@ -11,6 +11,6 @@ public class CraftDrowned extends CraftZombie implements Drowned, com.destroysto
+ 
+     @Override
+     public net.minecraft.world.entity.monster.zombie.Drowned getHandle() {
+-        return (net.minecraft.world.entity.monster.zombie.Drowned) this.entity;
++        return (net.minecraft.world.entity.monster.zombie.Drowned) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEgg.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEgg.java
+index 9d578ee22f3f6b25ec57455c443800800d981624..7e7d5cffa46f08b410bed5eea5b0095fdb4b4451 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEgg.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEgg.java
+@@ -12,6 +12,6 @@ public class CraftEgg extends CraftThrowableProjectile implements Egg {
+ 
+     @Override
+     public ThrownEgg getHandle() {
+-        return (ThrownEgg) this.entity;
++        return (ThrownEgg) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderCrystal.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderCrystal.java
+index ee3f6c78ef8d517f40c60c6ad687d6622bd9688a..26a0e7a1ff355b573d0b54acef4b9371d10c07d1 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderCrystal.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderCrystal.java
+@@ -15,7 +15,7 @@ public class CraftEnderCrystal extends CraftEntity implements EnderCrystal {
+ 
+     @Override
+     public EndCrystal getHandle() {
+-        return (EndCrystal) this.entity;
++        return (EndCrystal) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderDragon.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderDragon.java
+index f5caff5c2644418c74c10d7c4697ad0019c0d97d..b0cd3c3d6f77e7702e916e1e5d43164bc787fd97 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderDragon.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderDragon.java
+@@ -22,7 +22,7 @@ public class CraftEnderDragon extends CraftMob implements EnderDragon, CraftEnem
+ 
+     @Override
+     public net.minecraft.world.entity.boss.enderdragon.EnderDragon getHandle() {
+-        return (net.minecraft.world.entity.boss.enderdragon.EnderDragon) this.entity;
++        return (net.minecraft.world.entity.boss.enderdragon.EnderDragon) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderPearl.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderPearl.java
+index f97a961971f3435fa5e6395f9fe795fd5f74bbb3..7d336c16b12fb64e4ed0f714852e583bc207d12e 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderPearl.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderPearl.java
+@@ -11,6 +11,6 @@ public class CraftEnderPearl extends CraftThrowableProjectile implements EnderPe
+ 
+     @Override
+     public ThrownEnderpearl getHandle() {
+-        return (ThrownEnderpearl) this.entity;
++        return (ThrownEnderpearl) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderSignal.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderSignal.java
+index 4348da60addcea5b7bbd71ec3ddb6540ef9b5167..7c92f9a4430b4f2e342f1adf686972329058b559 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderSignal.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderSignal.java
+@@ -18,7 +18,7 @@ public class CraftEnderSignal extends CraftEntity implements EnderSignal {
+ 
+     @Override
+     public EyeOfEnder getHandle() {
+-        return (EyeOfEnder) this.entity;
++        return (EyeOfEnder) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderman.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderman.java
+index a0d16e50d25a78cecaf5a812cf26cd2d0bd06f47..c130a35144613bb6f8a58305a624868372030c46 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderman.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEnderman.java
+@@ -19,7 +19,7 @@ public class CraftEnderman extends CraftMonster implements org.bukkit.entity.End
+ 
+     @Override
+     public Enderman getHandle() {
+-        return (Enderman) this.entity;
++        return (Enderman) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEndermite.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEndermite.java
+index 140da7078217f833f490d88faaf803ab1763115d..4561e99a33dabbc4b104988f7e421f6515fdca81 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEndermite.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEndermite.java
+@@ -11,7 +11,7 @@ public class CraftEndermite extends CraftMonster implements Endermite {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Endermite getHandle() {
+-        return (net.minecraft.world.entity.monster.Endermite) this.entity;
++        return (net.minecraft.world.entity.monster.Endermite) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+index b24679ffff9aeca8b2fe396417218aae6e20079f..d3f37c4ea091fb89dde78ca0d188e3ea0b314aa1 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+@@ -177,7 +177,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+     }
+ 
+     public Entity getHandle() {
+-        return this.entity;
++        return difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     public Entity getHandleRaw() {
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEvoker.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEvoker.java
+index 1142007368e195ab08b1df95451dae466fc73ebc..5d21f229f579d832804e43c3966d1c4b798eb1e3 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEvoker.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEvoker.java
+@@ -13,7 +13,7 @@ public class CraftEvoker extends CraftSpellcaster implements Evoker {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.illager.Evoker getHandle() {
+-        return (net.minecraft.world.entity.monster.illager.Evoker) this.entity;
++        return (net.minecraft.world.entity.monster.illager.Evoker) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEvokerFangs.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEvokerFangs.java
+index 4bb38c043063d90e692b5f308e6275420c06f70d..890347b67b16ea9e6cb177215e8f4161124a8133 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEvokerFangs.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEvokerFangs.java
+@@ -13,7 +13,7 @@ public class CraftEvokerFangs extends CraftEntity implements EvokerFangs {
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.EvokerFangs getHandle() {
+-        return (net.minecraft.world.entity.projectile.EvokerFangs) this.entity;
++        return (net.minecraft.world.entity.projectile.EvokerFangs) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftExperienceOrb.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftExperienceOrb.java
+index 8cd7ba2f4b7ceaebd2ef698b5de80ca4bf1f1569..7d13e8115a2a8af45fa0bd6c52e583a74458f2be 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftExperienceOrb.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftExperienceOrb.java
+@@ -12,7 +12,7 @@ public class CraftExperienceOrb extends CraftEntity implements ExperienceOrb {
+ 
+     @Override
+     public net.minecraft.world.entity.ExperienceOrb getHandle() {
+-        return (net.minecraft.world.entity.ExperienceOrb) this.entity;
++        return (net.minecraft.world.entity.ExperienceOrb) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFallingBlock.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFallingBlock.java
+index 05e6007b52dfc86ce23c2507383cbd72061f0c5e..3aa22fa44ec2cd9c612289e9a1dfc0a789794961 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFallingBlock.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFallingBlock.java
+@@ -16,7 +16,7 @@ public class CraftFallingBlock extends CraftEntity implements FallingBlock {
+ 
+     @Override
+     public FallingBlockEntity getHandle() {
+-        return (FallingBlockEntity) this.entity;
++        return (FallingBlockEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFireball.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFireball.java
+index 72291b2142bad95a4bd0a268eb407ae001719562..ad3d25056881f447cc4262d7a217eaeeeb8ee8a2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFireball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFireball.java
+@@ -16,7 +16,7 @@ public class CraftFireball extends AbstractProjectile implements Fireball {
+ 
+     @Override
+     public AbstractHurtingProjectile getHandle() {
+-        return (AbstractHurtingProjectile) this.entity;
++        return (AbstractHurtingProjectile) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFirework.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFirework.java
+index 1049017509783767609df929a575b5f80fb67be6..08213437bdfc6cd3a393d20f676a4b997165fcf7 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFirework.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFirework.java
+@@ -22,7 +22,7 @@ public class CraftFirework extends CraftProjectile implements Firework {
+ 
+     @Override
+     public FireworkRocketEntity getHandle() {
+-        return (FireworkRocketEntity) this.entity;
++        return (FireworkRocketEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFish.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFish.java
+index 331a3ccac263e0b3b7c4edb4033fed2a8ee7571a..aa2e50fb67a8fccf06e0c2c268c9ec45b0336e83 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFish.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFish.java
+@@ -12,6 +12,6 @@ public class CraftFish extends CraftWaterMob implements Fish, io.papermc.paper.e
+ 
+     @Override
+     public AbstractFish getHandle() {
+-        return (AbstractFish) this.entity;
++        return (AbstractFish) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFishHook.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFishHook.java
+index 9d0f87545d637a987cd349699f55b299f33d354b..fefac149d08869076933ee919248d4a8f5909d31 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFishHook.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFishHook.java
+@@ -26,7 +26,7 @@ public class CraftFishHook extends CraftProjectile implements FishHook {
+ 
+     @Override
+     public FishingHook getHandle() {
+-        return (FishingHook) this.entity;
++        return (FishingHook) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFox.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFox.java
+index 8f3e0ddd4033205977a85e7c806dd1a7c615453f..26b767d84b3561f69575c836ac1d77345289ca5d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFox.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFox.java
+@@ -17,7 +17,7 @@ public class CraftFox extends CraftAnimals implements Fox {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.fox.Fox getHandle() {
+-        return (net.minecraft.world.entity.animal.fox.Fox) this.entity;
++        return (net.minecraft.world.entity.animal.fox.Fox) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftFrog.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftFrog.java
+index 553431428e8a81db5ab832ab27db74368625a7d5..b6791c316593f6d3d2861b940c2c2096e968e259 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftFrog.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftFrog.java
+@@ -18,7 +18,7 @@ public class CraftFrog extends CraftAnimals implements org.bukkit.entity.Frog {
+ 
+     @Override
+     public Frog getHandle() {
+-        return (Frog) this.entity;
++        return (Frog) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGhast.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGhast.java
+index 9f699fdbd2f58b7a58c260681beb5b5e18aa4721..57fe1586c9b5a8242625d123102a4269ede5e284 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGhast.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGhast.java
+@@ -11,7 +11,7 @@ public class CraftGhast extends CraftMob implements Ghast, CraftEnemy {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Ghast getHandle() {
+-        return (net.minecraft.world.entity.monster.Ghast) this.entity;
++        return (net.minecraft.world.entity.monster.Ghast) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGiant.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGiant.java
+index 84c1dc9bc126a7afa4af69d3c9faf5483aee2d30..b75b878579414974e4b244258e1bf8c49ea3f81e 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGiant.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGiant.java
+@@ -11,6 +11,6 @@ public class CraftGiant extends CraftMonster implements Giant {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Giant getHandle() {
+-        return (net.minecraft.world.entity.monster.Giant) this.entity;
++        return (net.minecraft.world.entity.monster.Giant) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowItemFrame.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowItemFrame.java
+index b41bd0515849b18812fd878dd91a1537a1e41687..585bf9dc9f62e142a675b07343f9c24d80dc1bf3 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowItemFrame.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowItemFrame.java
+@@ -11,6 +11,6 @@ public class CraftGlowItemFrame extends CraftItemFrame implements GlowItemFrame
+ 
+     @Override
+     public net.minecraft.world.entity.decoration.GlowItemFrame getHandle() {
+-        return (net.minecraft.world.entity.decoration.GlowItemFrame) this.entity;
++        return (net.minecraft.world.entity.decoration.GlowItemFrame) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowSquid.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowSquid.java
+index c133adda1f259907e84cf2c3da3eab258765feab..fd3c2ee92127b781ddc44aabf342eca099956d97 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowSquid.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGlowSquid.java
+@@ -12,7 +12,7 @@ public class CraftGlowSquid extends CraftSquid implements GlowSquid {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.squid.GlowSquid getHandle() {
+-        return (net.minecraft.world.entity.animal.squid.GlowSquid) this.entity;
++        return (net.minecraft.world.entity.animal.squid.GlowSquid) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGoat.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGoat.java
+index 1fcab60ca6bd0ed390fd8b6eefa8da7ee33196c2..19fe715b43f3feae9a3f51890b034ed9ba52e3d4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGoat.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGoat.java
+@@ -11,7 +11,7 @@ public class CraftGoat extends CraftAnimals implements Goat {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.goat.Goat getHandle() {
+-        return (net.minecraft.world.entity.animal.goat.Goat) this.entity;
++        return (net.minecraft.world.entity.animal.goat.Goat) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGolem.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGolem.java
+index 05b703d606c1a1d662871d58446598fcb6b7cda0..24ed4a33fc642d548209d76625a73ff79d0cb2cf 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGolem.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGolem.java
+@@ -12,6 +12,6 @@ public class CraftGolem extends CraftCreature implements Golem {
+ 
+     @Override
+     public AbstractGolem getHandle() {
+-        return (AbstractGolem) this.entity;
++        return (AbstractGolem) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftGuardian.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftGuardian.java
+index ca5974335e19c7a9cdc9165aab130d3dfdf7b5d8..c14274e5188ef3628f8049963435e6d212c2d4da 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftGuardian.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftGuardian.java
+@@ -15,7 +15,7 @@ public class CraftGuardian extends CraftMonster implements Guardian {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Guardian getHandle() {
+-        return (net.minecraft.world.entity.monster.Guardian) this.entity;
++        return (net.minecraft.world.entity.monster.Guardian) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftHanging.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftHanging.java
+index 49f5d3113ce912b95da7fccfadcfeb565172ab7f..2b1a79470aa23803cc686c9dedaa0e4f0c7060b8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHanging.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHanging.java
+@@ -60,6 +60,6 @@ public class CraftHanging extends CraftBlockAttachedEntity implements Hanging {
+ 
+     @Override
+     public HangingEntity getHandle() {
+-        return (HangingEntity) this.entity;
++        return (HangingEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftHoglin.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftHoglin.java
+index e9fd3b15367d1cd14d4a95edcfd6230b9abc68b7..7909d863c1ee0561043db671f0dca7d56eddb7e0 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHoglin.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHoglin.java
+@@ -12,7 +12,7 @@ public class CraftHoglin extends CraftAnimals implements Hoglin, CraftEnemy {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.hoglin.Hoglin getHandle() {
+-        return (net.minecraft.world.entity.monster.hoglin.Hoglin) this.entity;
++        return (net.minecraft.world.entity.monster.hoglin.Hoglin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftHorse.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftHorse.java
+index 3ad11debbabf863de265c571720f71ae9d3d8e06..50ce8a2153ec00faf1b5846c604f09253eb35deb 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHorse.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHorse.java
+@@ -16,7 +16,7 @@ public class CraftHorse extends CraftAbstractHorse implements Horse {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.equine.Horse getHandle() {
+-        return (net.minecraft.world.entity.animal.equine.Horse) this.entity;
++        return (net.minecraft.world.entity.animal.equine.Horse) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+index 3a21668e839c7bb3bc364666814c0447f3e6940b..b3e5b09014c6d93f6bc93b0d53bf7565605a98e8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+@@ -96,7 +96,7 @@ public class CraftHumanEntity extends CraftLivingEntity implements HumanEntity {
+ 
+     @Override
+     public Player getHandle() {
+-        return (Player) this.entity;
++        return (Player) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     public void setHandle(final Player entity) {
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftIllager.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftIllager.java
+index f533a053923b37be20f432ef124a18aee961a952..7c5d1fcff277fd23d3d203a48392d08e2c1b13bf 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftIllager.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftIllager.java
+@@ -12,6 +12,6 @@ public class CraftIllager extends CraftRaider implements Illager {
+ 
+     @Override
+     public AbstractIllager getHandle() {
+-        return (AbstractIllager) this.entity;
++        return (AbstractIllager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftIllusioner.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftIllusioner.java
+index 5b2f6cc85e56a21cab1cc4c907b88172c82bdd3b..23c46776202ec761f692a9eacedcd3765380b891 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftIllusioner.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftIllusioner.java
+@@ -11,6 +11,6 @@ public class CraftIllusioner extends CraftSpellcaster implements Illusioner, com
+ 
+     @Override
+     public net.minecraft.world.entity.monster.illager.Illusioner getHandle() {
+-        return (net.minecraft.world.entity.monster.illager.Illusioner) this.entity;
++        return (net.minecraft.world.entity.monster.illager.Illusioner) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftInteraction.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftInteraction.java
+index c4f2be2c47890853e4fa8e4e2953f245b42182f5..e2c5a0ca6a2fa0860db499ccc18f2e8f2fa266e6 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftInteraction.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftInteraction.java
+@@ -14,7 +14,7 @@ public class CraftInteraction extends CraftEntity implements Interaction {
+ 
+     @Override
+     public net.minecraft.world.entity.Interaction getHandle() {
+-        return (net.minecraft.world.entity.Interaction) this.entity;
++        return (net.minecraft.world.entity.Interaction) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftIronGolem.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftIronGolem.java
+index e0a5b55005fd8a6ff16c7d13fff9caea1d836f66..a93f0f93d2f9d31a5486c239df69149d516a3fb2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftIronGolem.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftIronGolem.java
+@@ -10,7 +10,7 @@ public class CraftIronGolem extends CraftGolem implements IronGolem {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.golem.IronGolem getHandle() {
+-        return (net.minecraft.world.entity.animal.golem.IronGolem) this.entity;
++        return (net.minecraft.world.entity.animal.golem.IronGolem) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftItem.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftItem.java
+index 2c5e527fa4ec84d3672556edddf060c1afcb788d..9005c11d8a5b4926a1e5995b598ea30a5aeb5d92 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftItem.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftItem.java
+@@ -21,7 +21,7 @@ public class CraftItem extends CraftEntity implements Item {
+ 
+     @Override
+     public ItemEntity getHandle() {
+-        return (ItemEntity) this.entity;
++        return (ItemEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftItemDisplay.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftItemDisplay.java
+index 41c3e5182e83552170e0573cbbed461db7e382fd..e90c0dc298ed65d5b80d373521e628246c0354b9 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftItemDisplay.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftItemDisplay.java
+@@ -15,7 +15,7 @@ public class CraftItemDisplay extends CraftDisplay implements ItemDisplay {
+ 
+     @Override
+     public net.minecraft.world.entity.Display.ItemDisplay getHandle() {
+-        return (net.minecraft.world.entity.Display.ItemDisplay) this.entity;
++        return (net.minecraft.world.entity.Display.ItemDisplay) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftItemFrame.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftItemFrame.java
+index 31aa6d0c2d727aaa0c26ec421eb5cd78c6d98ca2..1116c6b663f8594b13ffad33b17ac145f5951957 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftItemFrame.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftItemFrame.java
+@@ -19,7 +19,7 @@ public class CraftItemFrame extends CraftHanging implements ItemFrame {
+ 
+     @Override
+     public net.minecraft.world.entity.decoration.ItemFrame getHandle() {
+-        return (net.minecraft.world.entity.decoration.ItemFrame) this.entity;
++        return (net.minecraft.world.entity.decoration.ItemFrame) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLargeFireball.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLargeFireball.java
+index f4c4252174f6c07258a4cf5c931a02e6845d9982..e31d30adf72dc8abdde8d59fa05b14856cd44c9a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLargeFireball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLargeFireball.java
+@@ -11,7 +11,7 @@ public class CraftLargeFireball extends CraftSizedFireball implements LargeFireb
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball getHandle() {
+-        return (net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball) this.entity;
++        return (net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLeash.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLeash.java
+index 9022661233912809373b975cbf3ae169d38c0d9b..a46088ef421ff478e9db4c66e0c4180c21f00fc7 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLeash.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLeash.java
+@@ -14,7 +14,7 @@ public class CraftLeash extends CraftBlockAttachedEntity implements LeashHitch {
+ 
+     @Override
+     public LeashFenceKnotEntity getHandle() {
+-        return (LeashFenceKnotEntity) this.entity;
++        return (LeashFenceKnotEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLightningStrike.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLightningStrike.java
+index 32e426513f3e710abeda3363a4e2a08fe902c703..86a4467a358ef15c3e63a0f62d441343b5e3fc06 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLightningStrike.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLightningStrike.java
+@@ -14,7 +14,7 @@ public class CraftLightningStrike extends CraftEntity implements LightningStrike
+ 
+     @Override
+     public LightningBolt getHandle() {
+-        return (LightningBolt) this.entity;
++        return (LightningBolt) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
+index 978c719909168592e756352e11800cd1a710e7f0..1826e0ffef6a39964d84cc9c3ffd5771e512415f 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
+@@ -116,7 +116,7 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
+ 
+     @Override
+     public net.minecraft.world.entity.LivingEntity getHandle() {
+-        return (net.minecraft.world.entity.LivingEntity) this.entity;
++        return (net.minecraft.world.entity.LivingEntity) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLlama.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLlama.java
+index f87b472c6747271dfec4152f7be0754b42b05845..cf468861d28858a09383cf2c6398d53ad4333d92 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLlama.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLlama.java
+@@ -16,7 +16,7 @@ public class CraftLlama extends CraftChestedHorse implements Llama, com.destroys
+ 
+     @Override
+     public net.minecraft.world.entity.animal.equine.Llama getHandle() {
+-        return (net.minecraft.world.entity.animal.equine.Llama) this.entity;
++        return (net.minecraft.world.entity.animal.equine.Llama) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLlamaSpit.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLlamaSpit.java
+index 1425190d510f517d47c4cae85a50350e6556619a..4dae8fbf55116133cb34ace27c4506bd8587947a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLlamaSpit.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLlamaSpit.java
+@@ -11,6 +11,6 @@ public class CraftLlamaSpit extends AbstractProjectile implements LlamaSpit {
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.LlamaSpit getHandle() {
+-        return (net.minecraft.world.entity.projectile.LlamaSpit) this.entity;
++        return (net.minecraft.world.entity.projectile.LlamaSpit) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMagmaCube.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMagmaCube.java
+index 16d34b9f38b9e91c2a61c6f91b8a37c42c6d2935..e7d944e606761946cb67c4faa46c0fd62981caeb 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMagmaCube.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMagmaCube.java
+@@ -11,6 +11,6 @@ public class CraftMagmaCube extends CraftAbstractCubeMob implements MagmaCube, C
+ 
+     @Override
+     public net.minecraft.world.entity.monster.cubemob.MagmaCube getHandle() {
+-        return (net.minecraft.world.entity.monster.cubemob.MagmaCube) this.entity;
++        return (net.minecraft.world.entity.monster.cubemob.MagmaCube) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMannequin.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMannequin.java
+index 869452f4f3560925a40aee5d47cc98a5ae1d13f7..7d3a5fb72202b454f6be614a0697c6e9e8dbcb2d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMannequin.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMannequin.java
+@@ -31,7 +31,7 @@ public class CraftMannequin extends CraftLivingEntity implements Mannequin {
+ 
+     @Override
+     public net.minecraft.world.entity.decoration.Mannequin getHandle() {
+-        return (net.minecraft.world.entity.decoration.Mannequin) this.entity;
++        return (net.minecraft.world.entity.decoration.Mannequin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMarker.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMarker.java
+index 9a9302fe5694ca67d96b463462521c82ae71673c..c57cb6bd113388625be295f668e262257bb3b767 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMarker.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMarker.java
+@@ -11,6 +11,6 @@ public class CraftMarker extends CraftEntity implements Marker {
+ 
+     @Override
+     public net.minecraft.world.entity.Marker getHandle() {
+-        return (net.minecraft.world.entity.Marker) this.entity;
++        return (net.minecraft.world.entity.Marker) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecart.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecart.java
+index adf72e8c981bc592a0ab4928fbc15452c423387a..5e3daea4fd61e26f89f70ad021133a3c3711a89b 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecart.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecart.java
+@@ -22,7 +22,7 @@ public abstract class CraftMinecart extends CraftVehicle implements Minecart {
+ 
+     @Override
+     public AbstractMinecart getHandle() {
+-        return (AbstractMinecart) this.entity;
++        return (AbstractMinecart) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartCommand.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartCommand.java
+index d3fae5d5959ee7bb573e7a2d1eb17e1020c63662..b6b0ac36f36880bff2c247f47fe63f1ad36380f5 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartCommand.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartCommand.java
+@@ -24,7 +24,7 @@ public class CraftMinecartCommand extends CraftMinecart implements CommandMineca
+ 
+     @Override
+     public MinecartCommandBlock getHandle() {
+-        return (MinecartCommandBlock) this.entity;
++        return (MinecartCommandBlock) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartContainer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartContainer.java
+index 04114f773c94a845ab75ee828f77730b20cf3f9e..1b0bafcd86ac9322077a7e3964b6ef0fc9289330 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartContainer.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartContainer.java
+@@ -12,6 +12,6 @@ public abstract class CraftMinecartContainer extends CraftMinecart implements co
+ 
+     @Override
+     public AbstractMinecartContainer getHandle() {
+-        return (AbstractMinecartContainer) this.entity;
++        return (AbstractMinecartContainer) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartFurnace.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartFurnace.java
+index 070aafdf14461f6fba1e53efe225f0e1890c8c58..3ed63bb966336019496e4629b82a1aef54ab80bb 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartFurnace.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartFurnace.java
+@@ -13,7 +13,7 @@ public class CraftMinecartFurnace extends CraftMinecart implements PoweredMineca
+ 
+     @Override
+     public MinecartFurnace getHandle() {
+-        return (MinecartFurnace) this.entity;
++        return (MinecartFurnace) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartHopper.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartHopper.java
+index 91a534e2ef94623d178f96d14c4227a47d563e52..5a825b87d638501e14ba6868353afc774f2ce405 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartHopper.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartHopper.java
+@@ -17,7 +17,7 @@ public class CraftMinecartHopper extends CraftMinecartContainer implements Hoppe
+ 
+     @Override
+     public net.minecraft.world.entity.vehicle.minecart.MinecartHopper getHandle() {
+-        return (net.minecraft.world.entity.vehicle.minecart.MinecartHopper) this.entity;
++        return (net.minecraft.world.entity.vehicle.minecart.MinecartHopper) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartMobSpawner.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartMobSpawner.java
+index f051c44b7ce3a306eb99cd352975ab906666303c..73a5df096a81ccc12058bd48e03e6cd738a3b84b 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartMobSpawner.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartMobSpawner.java
+@@ -27,7 +27,7 @@ public class CraftMinecartMobSpawner extends CraftMinecart implements SpawnerMin
+ 
+     @Override
+     public MinecartSpawner getHandle() {
+-        return (MinecartSpawner) this.entity;
++        return (MinecartSpawner) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartTNT.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartTNT.java
+index 4bc70737a53844e198933362bd07a96ab184885b..8e9e06cbab9d28376c853a282d0cb9b7e7225739 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartTNT.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMinecartTNT.java
+@@ -14,7 +14,7 @@ public class CraftMinecartTNT extends CraftMinecart implements ExplosiveMinecart
+ 
+     @Override
+     public MinecartTNT getHandle() {
+-        return (MinecartTNT) this.entity;
++        return (MinecartTNT) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMob.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMob.java
+index 8d57af40aa1326eabb51eff2babbcc8558d00474..aa63c8f6ee7121e7ae3f0630c617cf82f7a2e6da 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMob.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMob.java
+@@ -25,7 +25,7 @@ public abstract class CraftMob extends CraftLivingEntity implements Mob, io.pape
+ 
+     @Override
+     public net.minecraft.world.entity.Mob getHandle() {
+-        return (net.minecraft.world.entity.Mob) this.entity;
++        return (net.minecraft.world.entity.Mob) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMonster.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMonster.java
+index 52c165714af356490988edfaf8e14d16dfa25da8..4a49983998196d3a68cd15567db462a610ba08e3 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMonster.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMonster.java
+@@ -11,6 +11,6 @@ public class CraftMonster extends CraftCreature implements Monster, CraftEnemy {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Monster getHandle() {
+-        return (net.minecraft.world.entity.monster.Monster) this.entity;
++        return (net.minecraft.world.entity.monster.Monster) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftMushroomCow.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftMushroomCow.java
+index a69bc672ed2e5a140d28c283ba047ea4e520e821..7419a021cfa60b6c671a0d498b8e710c00a58cd8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftMushroomCow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftMushroomCow.java
+@@ -21,7 +21,7 @@ public class CraftMushroomCow extends CraftAbstractCow implements MushroomCow, i
+ 
+     @Override
+     public net.minecraft.world.entity.animal.cow.MushroomCow getHandle() {
+-        return (net.minecraft.world.entity.animal.cow.MushroomCow) this.entity;
++        return (net.minecraft.world.entity.animal.cow.MushroomCow) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftNautilus.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftNautilus.java
+index 53a436a4feb6cb394d25307487881550617d9fea..5865492376ddb86c776fb288b5d6493ac8cd6d23 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftNautilus.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftNautilus.java
+@@ -12,6 +12,6 @@ public class CraftNautilus extends CraftAbstractNautilus implements org.bukkit.e
+ 
+     @Override
+     public Nautilus getHandle() {
+-        return (Nautilus) this.entity;
++        return (Nautilus) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftOcelot.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftOcelot.java
+index 0c61f068acfc9010dded5823811255f93d386069..cb2f6f4f4e031e2129608da3767b45f83fb3fdc9 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftOcelot.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftOcelot.java
+@@ -11,7 +11,7 @@ public class CraftOcelot extends CraftAnimals implements Ocelot {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.feline.Ocelot getHandle() {
+-        return (net.minecraft.world.entity.animal.feline.Ocelot) this.entity;
++        return (net.minecraft.world.entity.animal.feline.Ocelot) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftOminousItemSpawner.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftOminousItemSpawner.java
+index c8cc8a6956b607d0ca27fde9745f54730f1e55f3..85fa07271a3de117434c2124564aad367fc314b0 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftOminousItemSpawner.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftOminousItemSpawner.java
+@@ -13,7 +13,7 @@ public class CraftOminousItemSpawner extends CraftEntity implements OminousItemS
+ 
+     @Override
+     public net.minecraft.world.entity.OminousItemSpawner getHandle() {
+-        return (net.minecraft.world.entity.OminousItemSpawner) this.entity;
++        return (net.minecraft.world.entity.OminousItemSpawner) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPainting.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPainting.java
+index 4582a36fe4610a3140e1ca58d820aef39a9373ec..b64dbbdca8ba6e758a66cf6c8f03cb84a266481c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPainting.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPainting.java
+@@ -16,7 +16,7 @@ public class CraftPainting extends CraftHanging implements Painting {
+ 
+     @Override
+     public net.minecraft.world.entity.decoration.painting.Painting getHandle() {
+-        return (net.minecraft.world.entity.decoration.painting.Painting) this.entity;
++        return (net.minecraft.world.entity.decoration.painting.Painting) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPanda.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPanda.java
+index 5a533dc43d15ad30aa59c61fe433c332f365052c..4d841999e1aec55885dbb927d02246777c222942 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPanda.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPanda.java
+@@ -12,7 +12,7 @@ public class CraftPanda extends CraftAnimals implements Panda {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.panda.Panda getHandle() {
+-        return (net.minecraft.world.entity.animal.panda.Panda) this.entity;
++        return (net.minecraft.world.entity.animal.panda.Panda) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftParched.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftParched.java
+index ef3cfe4658200236ccf5607ec1bcfd5cc21d2c8f..4c71c72be3ff9a55a4288c695c1e2cd6d36e6a84 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftParched.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftParched.java
+@@ -11,7 +11,7 @@ public class CraftParched extends CraftAbstractSkeleton implements org.bukkit.en
+ 
+     @Override
+     public Parched getHandle() {
+-        return (Parched) this.entity;
++        return (Parched) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftParrot.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftParrot.java
+index b5b5e7f4ef2d92417b2dc94cc32a93df24044b59..c4a9aea6a805e02f1e5e78c94b955075f31a7477 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftParrot.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftParrot.java
+@@ -12,7 +12,7 @@ public class CraftParrot extends CraftTameableAnimal implements Parrot {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.parrot.Parrot getHandle() {
+-        return (net.minecraft.world.entity.animal.parrot.Parrot) this.entity;
++        return (net.minecraft.world.entity.animal.parrot.Parrot) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPhantom.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPhantom.java
+index ecba9986915abdf59e8a71252949b6e47b55ed89..1550ac7b0586ce9df77e13deb3ce3fe941b4372e 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPhantom.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPhantom.java
+@@ -15,7 +15,7 @@ public class CraftPhantom extends CraftMob implements Phantom, CraftEnemy {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Phantom getHandle() {
+-        return (net.minecraft.world.entity.monster.Phantom) this.entity;
++        return (net.minecraft.world.entity.monster.Phantom) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPig.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPig.java
+index 9802062711bd36ab38b1f6364a1ce6175e130b1a..de8af2e90308d476054c083c53b5a0178c0e2da1 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPig.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPig.java
+@@ -24,7 +24,7 @@ public class CraftPig extends CraftAnimals implements Pig {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.pig.Pig getHandle() {
+-        return (net.minecraft.world.entity.animal.pig.Pig) this.entity;
++        return (net.minecraft.world.entity.animal.pig.Pig) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPigZombie.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPigZombie.java
+index 0be577f956884e776272fac97648ee8c90610d57..c3e3f3110c6d59fa82f459b1986ccc76f923de52 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPigZombie.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPigZombie.java
+@@ -12,7 +12,7 @@ public class CraftPigZombie extends CraftZombie implements PigZombie {
+ 
+     @Override
+     public ZombifiedPiglin getHandle() {
+-        return (ZombifiedPiglin) this.entity;
++        return (ZombifiedPiglin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglin.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglin.java
+index eae3c31e92665f04f4f2c09e539b94abfbecc6a9..dacdccaf98ddd83e3e9ea20d2666a151b6d0fe1c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglin.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglin.java
+@@ -20,7 +20,7 @@ public class CraftPiglin extends CraftPiglinAbstract implements Piglin, com.dest
+ 
+     @Override
+     public net.minecraft.world.entity.monster.piglin.Piglin getHandle() {
+-        return (net.minecraft.world.entity.monster.piglin.Piglin) this.entity;
++        return (net.minecraft.world.entity.monster.piglin.Piglin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinAbstract.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinAbstract.java
+index dc6caf9369d49d8f211bc2ad4b5d7488e562ca3a..ca7513598f9f66d523d67995121d0dda451a2250 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinAbstract.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinAbstract.java
+@@ -13,7 +13,7 @@ public class CraftPiglinAbstract extends CraftMonster implements PiglinAbstract
+ 
+     @Override
+     public AbstractPiglin getHandle() {
+-        return (AbstractPiglin) this.entity;
++        return (AbstractPiglin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinBrute.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinBrute.java
+index 2fa281466e63f75bb838bfe1f2433eebca2da397..fe81f96768b60a3eaba7748f48f1041048b70f6c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinBrute.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPiglinBrute.java
+@@ -11,6 +11,6 @@ public class CraftPiglinBrute extends CraftPiglinAbstract implements PiglinBrute
+ 
+     @Override
+     public net.minecraft.world.entity.monster.piglin.PiglinBrute getHandle() {
+-        return (net.minecraft.world.entity.monster.piglin.PiglinBrute) this.entity;
++        return (net.minecraft.world.entity.monster.piglin.PiglinBrute) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPillager.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPillager.java
+index 999ccf4acdb50be8a7ef0fe4a7f687508fadcde1..28ace8d539252007c4a334ecf1fdd227a32a9d92 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPillager.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPillager.java
+@@ -13,7 +13,7 @@ public class CraftPillager extends CraftIllager implements Pillager, com.destroy
+ 
+     @Override
+     public net.minecraft.world.entity.monster.illager.Pillager getHandle() {
+-        return (net.minecraft.world.entity.monster.illager.Pillager) this.entity;
++        return (net.minecraft.world.entity.monster.illager.Pillager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+index 4ca84f9f065a8d1a656e43e1068ecc10df4f0521..4395d9d04f07786c88c945218899746f279f35c0 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+@@ -261,7 +261,7 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
+ 
+     @Override
+     public ServerPlayer getHandle() {
+-        return (ServerPlayer) this.entity;
++        return (ServerPlayer) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPolarBear.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPolarBear.java
+index eb9eeb616d5d43a0e425792413734ca2d4ed0cce..7a6a9c35e1e673d25d0fb73d71ab189c5ab2c54c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPolarBear.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPolarBear.java
+@@ -11,7 +11,7 @@ public class CraftPolarBear extends CraftAnimals implements PolarBear {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.polarbear.PolarBear getHandle() {
+-        return (net.minecraft.world.entity.animal.polarbear.PolarBear) this.entity;
++        return (net.minecraft.world.entity.animal.polarbear.PolarBear) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftProjectile.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftProjectile.java
+index 94ae0f20772053379e5de86c9147bd43b01cbb84..1744083e89ed581c5ca1c04bb3c367746fb6d6d8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftProjectile.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftProjectile.java
+@@ -11,6 +11,6 @@ public abstract class CraftProjectile extends AbstractProjectile implements Proj
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.Projectile getHandle() {
+-        return (net.minecraft.world.entity.projectile.Projectile) this.entity;
++        return (net.minecraft.world.entity.projectile.Projectile) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPufferFish.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPufferFish.java
+index 21b8c89328e12b0de0f077dfee8cf1331df2432e..161100721da60ee268cdcaad9556d92165887501 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPufferFish.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPufferFish.java
+@@ -12,7 +12,7 @@ public class CraftPufferFish extends CraftFish implements PufferFish {
+ 
+     @Override
+     public Pufferfish getHandle() {
+-        return (Pufferfish) this.entity;
++        return (Pufferfish) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftRabbit.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftRabbit.java
+index 94d2863c5b80a8f7c3c13e2154ae52c57598afdc..d22ff45f0b4be4d98ae7eebcec9c82f8d709cc05 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftRabbit.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftRabbit.java
+@@ -11,7 +11,7 @@ public class CraftRabbit extends CraftAnimals implements Rabbit {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.rabbit.Rabbit getHandle() {
+-        return (net.minecraft.world.entity.animal.rabbit.Rabbit) this.entity;
++        return (net.minecraft.world.entity.animal.rabbit.Rabbit) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftRaider.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftRaider.java
+index 42d89992c82983cf4d9af3d681e568e6155f2743..55becf8b659960a44e1ba1d229ad3f9045cf7e95 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftRaider.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftRaider.java
+@@ -18,7 +18,7 @@ public abstract class CraftRaider extends CraftMonster implements Raider {
+ 
+     @Override
+     public net.minecraft.world.entity.raid.Raider getHandle() {
+-        return (net.minecraft.world.entity.raid.Raider) this.entity;
++        return (net.minecraft.world.entity.raid.Raider) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftRavager.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftRavager.java
+index ec2b5fbeca06534ea94f52f15970f64eea00c2c8..bbebe61a097c5121511de37e7176ce813d52dafd 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftRavager.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftRavager.java
+@@ -11,7 +11,7 @@ public class CraftRavager extends CraftRaider implements Ravager {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Ravager getHandle() {
+-        return (net.minecraft.world.entity.monster.Ravager) this.entity;
++        return (net.minecraft.world.entity.monster.Ravager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSalmon.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSalmon.java
+index addf37e28357eeb90be9b1e0d7618dcbfd8393fc..f3bbf311911bd537f1a2000343eb42a8e4380576 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSalmon.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSalmon.java
+@@ -12,7 +12,7 @@ public class CraftSalmon extends io.papermc.paper.entity.PaperSchoolableFish imp
+ 
+     @Override
+     public net.minecraft.world.entity.animal.fish.Salmon getHandle() {
+-        return (net.minecraft.world.entity.animal.fish.Salmon) this.entity;
++        return (net.minecraft.world.entity.animal.fish.Salmon) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSheep.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSheep.java
+index 95c1535a1c6ca14281e3cdd264cd37bf5da9e9b3..833827a683e14dbbbffbe973564b9f924f7aea1a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSheep.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSheep.java
+@@ -12,7 +12,7 @@ public class CraftSheep extends CraftAnimals implements Sheep, io.papermc.paper.
+ 
+     @Override
+     public net.minecraft.world.entity.animal.sheep.Sheep getHandle() {
+-        return (net.minecraft.world.entity.animal.sheep.Sheep) this.entity;
++        return (net.minecraft.world.entity.animal.sheep.Sheep) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftShulker.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftShulker.java
+index c23b88cada096a768c5cf8cfac484c7a9c0b4f1f..d03ea8f8ac15acbb36c052b3f1200b9566ad93ea 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftShulker.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftShulker.java
+@@ -15,7 +15,7 @@ public class CraftShulker extends CraftGolem implements Shulker, CraftEnemy {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Shulker getHandle() {
+-        return (net.minecraft.world.entity.monster.Shulker) this.entity;
++        return (net.minecraft.world.entity.monster.Shulker) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftShulkerBullet.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftShulkerBullet.java
+index 9a1a581e523d2ec0b8450546bc9ca6fd34127ede..57aaa9a3b5690fa2164452fa67c5aa9a07841ab2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftShulkerBullet.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftShulkerBullet.java
+@@ -12,7 +12,7 @@ public class CraftShulkerBullet extends AbstractProjectile implements ShulkerBul
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.ShulkerBullet getHandle() {
+-        return (net.minecraft.world.entity.projectile.ShulkerBullet) this.entity;
++        return (net.minecraft.world.entity.projectile.ShulkerBullet) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSilverfish.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSilverfish.java
+index d5acee3d7b9e7085f05cb7355575a8551434ba1a..bc9af0a208589eb004f422481f31845b34cada5f 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSilverfish.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSilverfish.java
+@@ -11,6 +11,6 @@ public class CraftSilverfish extends CraftMonster implements Silverfish {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Silverfish getHandle() {
+-        return (net.minecraft.world.entity.monster.Silverfish) this.entity;
++        return (net.minecraft.world.entity.monster.Silverfish) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSizedFireball.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSizedFireball.java
+index 6cab47b6c934b9ab66b0cf702a83d013b8db9ccf..48c8935bb78e1eb29411b0dc9d6ef8af7d225711 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSizedFireball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSizedFireball.java
+@@ -15,7 +15,7 @@ public class CraftSizedFireball extends CraftFireball implements SizedFireball {
+ 
+     @Override
+     public Fireball getHandle() {
+-        return (Fireball) this.entity;
++        return (Fireball) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeleton.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeleton.java
+index 19675058de75f6d7049aebc4ad816c62b7908ece..205f0acc868d148ea8e38cee319387de06d7b4df 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeleton.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeleton.java
+@@ -12,7 +12,7 @@ public class CraftSkeleton extends CraftAbstractSkeleton implements Skeleton {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.skeleton.Skeleton getHandle() {
+-        return (net.minecraft.world.entity.monster.skeleton.Skeleton) this.entity;
++        return (net.minecraft.world.entity.monster.skeleton.Skeleton) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeletonHorse.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeletonHorse.java
+index b1acf372976a7299e9f98814fa11e9328b014490..7aabae51c072c55d98bcd43444c373b9cea49317 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeletonHorse.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSkeletonHorse.java
+@@ -12,7 +12,7 @@ public class CraftSkeletonHorse extends CraftAbstractHorse implements SkeletonHo
+ 
+     @Override
+     public net.minecraft.world.entity.animal.equine.SkeletonHorse getHandle() {
+-        return (net.minecraft.world.entity.animal.equine.SkeletonHorse) this.entity;
++        return (net.minecraft.world.entity.animal.equine.SkeletonHorse) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSlime.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSlime.java
+index 28a5ad75e01b66fc2d592fb2a102f255df528619..83e349d847e2807e68c93bdd4313707814b7c5f8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSlime.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSlime.java
+@@ -10,6 +10,6 @@ public class CraftSlime extends CraftAbstractCubeMob implements Slime, CraftEnem
+ 
+     @Override
+     public net.minecraft.world.entity.monster.cubemob.Slime getHandle() {
+-        return (net.minecraft.world.entity.monster.cubemob.Slime) this.entity;
++        return (net.minecraft.world.entity.monster.cubemob.Slime) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSmallFireball.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSmallFireball.java
+index 05783caadd2db029193f64688b291728c5f71b6c..c042af0a7617ebd3e6476adc86cfc08f936d479d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSmallFireball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSmallFireball.java
+@@ -11,6 +11,6 @@ public class CraftSmallFireball extends CraftSizedFireball implements SmallFireb
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball getHandle() {
+-        return (net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball) this.entity;
++        return (net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSniffer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSniffer.java
+index f7a2168e37f82521b3f51d67a63e7beee7269f87..df15c55a87c2893d686c897384f47ed4af51b960 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSniffer.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSniffer.java
+@@ -18,7 +18,7 @@ public class CraftSniffer extends CraftAnimals implements Sniffer {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.sniffer.Sniffer getHandle() {
+-        return (net.minecraft.world.entity.animal.sniffer.Sniffer) this.entity;
++        return (net.minecraft.world.entity.animal.sniffer.Sniffer) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowball.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowball.java
+index d7b05f5bdbd34806a70b07daa2348c3dc95eb821..09c7d676774762d7bb5b0807bd630d0a5387399a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowball.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowball.java
+@@ -11,6 +11,6 @@ public class CraftSnowball extends CraftThrowableProjectile implements Snowball
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball getHandle() {
+-        return (net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball) this.entity;
++        return (net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowman.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowman.java
+index ad1acb743abda5859071f795b34e8a958db6ba65..a9486786e0471180af610cad4d2620c95695b34c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowman.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSnowman.java
+@@ -12,7 +12,7 @@ public class CraftSnowman extends CraftGolem implements Snowman, com.destroystok
+ 
+     @Override
+     public SnowGolem getHandle() {
+-        return (SnowGolem) this.entity;
++        return (SnowGolem) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSpectralArrow.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSpectralArrow.java
+index 638fc96ade16cb35fb54a2f98d38197ab98b6c85..beaf547723a12e83454cecfb3c19a33c801a4bca 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSpectralArrow.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSpectralArrow.java
+@@ -11,7 +11,7 @@ public class CraftSpectralArrow extends CraftAbstractArrow implements SpectralAr
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.arrow.SpectralArrow getHandle() {
+-        return (net.minecraft.world.entity.projectile.arrow.SpectralArrow) this.entity;
++        return (net.minecraft.world.entity.projectile.arrow.SpectralArrow) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSpellcaster.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSpellcaster.java
+index a6bad13a0ef8487da9000abef1bf6c0aaa50b362..de39008f043af9b155963da9beb9d7ccf92bc990 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSpellcaster.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSpellcaster.java
+@@ -13,7 +13,7 @@ public class CraftSpellcaster extends CraftIllager implements Spellcaster {
+ 
+     @Override
+     public SpellcasterIllager getHandle() {
+-        return (SpellcasterIllager) this.entity;
++        return (SpellcasterIllager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSpider.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSpider.java
+index 133ef079af633d690c8296797c93ce6b6a9eea31..3c49356550fc7bb8226a6141c36383b801832dfe 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSpider.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSpider.java
+@@ -11,6 +11,6 @@ public class CraftSpider extends CraftMonster implements Spider {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.spider.Spider getHandle() {
+-        return (net.minecraft.world.entity.monster.spider.Spider) this.entity;
++        return (net.minecraft.world.entity.monster.spider.Spider) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSquid.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSquid.java
+index 4537b8f6b70b38176a7f253c78fc0d30ea780fdb..3aed464768fc0c5e2f5788d32f29fff94370d6f2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSquid.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSquid.java
+@@ -11,6 +11,6 @@ public class CraftSquid extends CraftAgeable implements Squid {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.squid.Squid getHandle() {
+-        return (net.minecraft.world.entity.animal.squid.Squid) this.entity;
++        return (net.minecraft.world.entity.animal.squid.Squid) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftStrider.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftStrider.java
+index 5f9002b16c71530e97994ee8277159352a20b362..27082e9bb5f62696266116752f24cf7afbb238e6 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftStrider.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftStrider.java
+@@ -16,7 +16,7 @@ public class CraftStrider extends CraftAnimals implements Strider {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Strider getHandle() {
+-        return (net.minecraft.world.entity.monster.Strider) this.entity;
++        return (net.minecraft.world.entity.monster.Strider) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftSulfurCube.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftSulfurCube.java
+index a9eb5aa70941edb611e91ee71d0f4103b481ef8f..08491d8d38e8da1092aa9eae5e9d6468bf03478f 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftSulfurCube.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftSulfurCube.java
+@@ -21,7 +21,7 @@ public class CraftSulfurCube extends CraftAbstractCubeMob implements SulfurCube,
+ 
+     @Override
+     public net.minecraft.world.entity.monster.cubemob.SulfurCube getHandle() {
+-        return (net.minecraft.world.entity.monster.cubemob.SulfurCube) this.entity;
++        return (net.minecraft.world.entity.monster.cubemob.SulfurCube) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTNTPrimed.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTNTPrimed.java
+index eec4a8a2992abe2bd45a5fc7c1b6a0a734c66f6b..dd0151b5fa8f680972fd30fe3ca754fbab5e1591 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTNTPrimed.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTNTPrimed.java
+@@ -15,7 +15,7 @@ public class CraftTNTPrimed extends CraftEntity implements TNTPrimed {
+ 
+     @Override
+     public PrimedTnt getHandle() {
+-        return (PrimedTnt) this.entity;
++        return (PrimedTnt) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTadpole.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTadpole.java
+index 537b3590e036a1cbd6c5c51543d6628990d73cfa..9a8912fd2b5ff9570181afd02cf8bb23a6459b34 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTadpole.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTadpole.java
+@@ -11,7 +11,7 @@ public class CraftTadpole extends CraftFish implements org.bukkit.entity.Tadpole
+ 
+     @Override
+     public Tadpole getHandle() {
+-        return (Tadpole) this.entity;
++        return (Tadpole) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTameableAnimal.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTameableAnimal.java
+index ddcf21a5f903896b6f1ae1b00e357fcce0706b86..8dd95d231c480aac761618337ece12c65bb59674 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTameableAnimal.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTameableAnimal.java
+@@ -17,7 +17,7 @@ public class CraftTameableAnimal extends CraftAnimals implements Tameable, Creat
+ 
+     @Override
+     public TamableAnimal getHandle() {
+-        return (TamableAnimal) this.entity;
++        return (TamableAnimal) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTextDisplay.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTextDisplay.java
+index 36b40c84787aaa9df4eae4c88001c3b180132c26..d0cfc43ff8a09aa28f092401840f1e933c121881 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTextDisplay.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTextDisplay.java
+@@ -15,7 +15,7 @@ public class CraftTextDisplay extends CraftDisplay implements TextDisplay {
+ 
+     @Override
+     public net.minecraft.world.entity.Display.TextDisplay getHandle() {
+-        return (net.minecraft.world.entity.Display.TextDisplay) this.entity;
++        return (net.minecraft.world.entity.Display.TextDisplay) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrowableProjectile.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrowableProjectile.java
+index 8e02e2da86f7295d81e01a43116f94a19b71141d..2115c753a36e2b63b5783540ad8575d24793b870 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrowableProjectile.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrowableProjectile.java
+@@ -14,7 +14,7 @@ public abstract class CraftThrowableProjectile extends CraftProjectile implement
+ 
+     @Override
+     public ThrowableItemProjectile getHandle() {
+-        return (ThrowableItemProjectile) this.entity;
++        return (ThrowableItemProjectile) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownExpBottle.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownExpBottle.java
+index 325a7ec636bd8e7c7bd111ebee0e0a19782d39b2..6c4fe92010b2fb52f72a1c713b8a7e444520b84a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownExpBottle.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownExpBottle.java
+@@ -12,6 +12,6 @@ public class CraftThrownExpBottle extends CraftThrowableProjectile implements Th
+ 
+     @Override
+     public ThrownExperienceBottle getHandle() {
+-        return (ThrownExperienceBottle) this.entity;
++        return (ThrownExperienceBottle) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownLingeringPotion.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownLingeringPotion.java
+index 95dbbd360cd7029fa4200500ba7dd0c67ff3a419..ff1e19c8de9559e668f7dd9c109d8d377c6bb77c 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownLingeringPotion.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownLingeringPotion.java
+@@ -15,7 +15,7 @@ public class CraftThrownLingeringPotion extends CraftThrownPotion implements Lin
+ 
+     @Override
+     public ThrownLingeringPotion getHandle() {
+-        return (ThrownLingeringPotion) this.entity;
++        return (ThrownLingeringPotion) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownPotion.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownPotion.java
+index e8d081134e1d92bf2ac6eed009db00b11c6cdde4..c3f01fd7b95e9d99ce2ce79cd30cc7852118fa89 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownPotion.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownPotion.java
+@@ -21,7 +21,7 @@ public abstract class CraftThrownPotion extends CraftThrowableProjectile impleme
+ 
+     @Override
+     public AbstractThrownPotion getHandle() {
+-        return (AbstractThrownPotion) this.entity;
++        return (AbstractThrownPotion) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownSplashPotion.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownSplashPotion.java
+index ee0cd051098026a7acf0e0e459ebf702938cd7a5..cd75b8314e541adb8bed6176373ce2de929abcdb 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownSplashPotion.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftThrownSplashPotion.java
+@@ -15,7 +15,7 @@ public class CraftThrownSplashPotion extends CraftThrownPotion implements Splash
+ 
+     @Override
+     public ThrownSplashPotion getHandle() {
+-        return (ThrownSplashPotion) this.entity;
++        return (ThrownSplashPotion) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTraderLlama.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTraderLlama.java
+index 4e2acd754b38a615937a43a14e3c9911bd90b458..526a7b946b2a44abbfad2574897432454acefcb4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTraderLlama.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTraderLlama.java
+@@ -11,6 +11,6 @@ public class CraftTraderLlama extends CraftLlama implements TraderLlama {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.equine.TraderLlama getHandle() {
+-        return (net.minecraft.world.entity.animal.equine.TraderLlama) this.entity;
++        return (net.minecraft.world.entity.animal.equine.TraderLlama) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTrident.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTrident.java
+index 59aa27782a76a77f136c48c0d2b185b49cd855e7..31db79fe0c933f0c3b529b86e77f14407da406e4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTrident.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTrident.java
+@@ -12,7 +12,7 @@ public class CraftTrident extends CraftAbstractArrow implements Trident {
+ 
+     @Override
+     public ThrownTrident getHandle() {
+-        return (ThrownTrident) this.entity;
++        return (ThrownTrident) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTropicalFish.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTropicalFish.java
+index 928caed39022f60dd8196ef1581a4a9e197021fa..a2b3c7e311c6e341829c3b84a9faf4fdd347b8af 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTropicalFish.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTropicalFish.java
+@@ -12,7 +12,7 @@ public class CraftTropicalFish extends io.papermc.paper.entity.PaperSchoolableFi
+ 
+     @Override
+     public net.minecraft.world.entity.animal.fish.TropicalFish getHandle() {
+-        return (net.minecraft.world.entity.animal.fish.TropicalFish) this.entity;
++        return (net.minecraft.world.entity.animal.fish.TropicalFish) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftTurtle.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftTurtle.java
+index 6d74943e8d79a8eaf19c309d62f874d59766bc2f..f56d7ea3fc8639d2859e8b9b6b172f999840b9e4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftTurtle.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftTurtle.java
+@@ -12,7 +12,7 @@ public class CraftTurtle extends CraftAnimals implements Turtle {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.turtle.Turtle getHandle() {
+-        return (net.minecraft.world.entity.animal.turtle.Turtle) this.entity;
++        return (net.minecraft.world.entity.animal.turtle.Turtle) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftVex.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftVex.java
+index d0968ac857a8cb6da5b0d06352a51b25e3df3bdf..33636089cc570fe456a61344257cf43c069d9129 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftVex.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftVex.java
+@@ -19,7 +19,7 @@ public class CraftVex extends CraftMonster implements Vex {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Vex getHandle() {
+-        return (net.minecraft.world.entity.monster.Vex) this.entity;
++        return (net.minecraft.world.entity.monster.Vex) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftVillager.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftVillager.java
+index 94a271eddff445db654db08129c3e92413a662f4..143cf358fb4154b9ece50cb5487c6b62ed2cb7c4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftVillager.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftVillager.java
+@@ -36,7 +36,7 @@ public class CraftVillager extends CraftAbstractVillager implements Villager {
+ 
+     @Override
+     public net.minecraft.world.entity.npc.villager.Villager getHandle() {
+-        return (net.minecraft.world.entity.npc.villager.Villager) this.entity;
++        return (net.minecraft.world.entity.npc.villager.Villager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftVillagerZombie.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftVillagerZombie.java
+index 3feab14a24930f6b9ecb449ec501416396b0fbe9..b81da61b539fea8b0b397c7d2d4e9b7672a8f05b 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftVillagerZombie.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftVillagerZombie.java
+@@ -16,7 +16,7 @@ public class CraftVillagerZombie extends CraftZombie implements ZombieVillager {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.zombie.ZombieVillager getHandle() {
+-        return (net.minecraft.world.entity.monster.zombie.ZombieVillager) this.entity;
++        return (net.minecraft.world.entity.monster.zombie.ZombieVillager) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftVindicator.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftVindicator.java
+index e670779ecbfed2b3b49ec731a7cfa5f71228e305..77897b72d6015e31392092ce3892a9230b371145 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftVindicator.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftVindicator.java
+@@ -11,7 +11,7 @@ public class CraftVindicator extends CraftIllager implements Vindicator {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.illager.Vindicator getHandle() {
+-        return (net.minecraft.world.entity.monster.illager.Vindicator) this.entity;
++        return (net.minecraft.world.entity.monster.illager.Vindicator) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWanderingTrader.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWanderingTrader.java
+index 411cd8b9c33ba5beeb3d68de6a2c0639d114026f..67e3c0bf36becb0f3a6c72a15a8268468ee60120 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWanderingTrader.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWanderingTrader.java
+@@ -12,7 +12,7 @@ public class CraftWanderingTrader extends CraftAbstractVillager implements Wande
+ 
+     @Override
+     public net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader getHandle() {
+-        return (net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader) this.entity;
++        return (net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWarden.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWarden.java
+index 9cf1b84abe69cc05f1e2b36c803fd0aa40b8cc37..7a99ac136928b8e02873cfa4d05bf75cd34ad2f8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWarden.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWarden.java
+@@ -17,7 +17,7 @@ public class CraftWarden extends CraftMonster implements org.bukkit.entity.Warde
+ 
+     @Override
+     public Warden getHandle() {
+-        return (Warden) this.entity;
++        return (Warden) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWaterMob.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWaterMob.java
+index fc84fdd157af4c477083053d528c3536c45929df..812c91bac6fae2e20513a8d59b0532c3189cd4d8 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWaterMob.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWaterMob.java
+@@ -12,6 +12,6 @@ public class CraftWaterMob extends CraftCreature implements WaterMob {
+ 
+     @Override
+     public WaterAnimal getHandle() {
+-        return (WaterAnimal) this.entity;
++        return (WaterAnimal) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWindCharge.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWindCharge.java
+index 394ba22015dfcbc7b95e8c6c39d1bdd00aad241a..f0a0abd50080654e59ae0173a942838a1274fb7a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWindCharge.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWindCharge.java
+@@ -11,6 +11,6 @@ public class CraftWindCharge extends CraftAbstractWindCharge implements WindChar
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge getHandle() {
+-        return (net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge) this.entity;
++        return (net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWitch.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWitch.java
+index 820444c2fd47c104b78e9d74b89ca1313ee84101..52f4085cc308a079fe56ffacd0e6a862e4e010ad 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWitch.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWitch.java
+@@ -15,7 +15,7 @@ public class CraftWitch extends CraftRaider implements Witch, com.destroystokyo.
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Witch getHandle() {
+-        return (net.minecraft.world.entity.monster.Witch) this.entity;
++        return (net.minecraft.world.entity.monster.Witch) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWither.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWither.java
+index dfaae588b7e8b9d6354a0696f055e38a0afe3cd9..615e3963d53c5b537f0deaf49cd1bc8957411ac0 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWither.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWither.java
+@@ -20,7 +20,7 @@ public class CraftWither extends CraftMonster implements Wither, com.destroystok
+ 
+     @Override
+     public WitherBoss getHandle() {
+-        return (WitherBoss) this.entity;
++        return (WitherBoss) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWitherSkull.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWitherSkull.java
+index 7ed4524d42206f5b0a58ab17c0335bc9270d54c9..e4fe2dc630bd9a38ad3df50c8e50076ead0ec39a 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWitherSkull.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWitherSkull.java
+@@ -11,7 +11,7 @@ public class CraftWitherSkull extends CraftFireball implements WitherSkull {
+ 
+     @Override
+     public net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull getHandle() {
+-        return (net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull) this.entity;
++        return (net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftWolf.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftWolf.java
+index a1f274dffbba4a5cdc5199c194c66da0dcae8912..8f55706ce3c7289497d975c418cad24553e21ebb 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftWolf.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftWolf.java
+@@ -19,7 +19,7 @@ public class CraftWolf extends CraftTameableAnimal implements Wolf {
+ 
+     @Override
+     public net.minecraft.world.entity.animal.wolf.Wolf getHandle() {
+-        return (net.minecraft.world.entity.animal.wolf.Wolf) this.entity;
++        return (net.minecraft.world.entity.animal.wolf.Wolf) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftZoglin.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftZoglin.java
+index bf96258e19f5ace28a2825f9f4bdc2a5b416f561..6525cf3ca81cf55febc5d6bdefa40097b0ca2b1d 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftZoglin.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftZoglin.java
+@@ -11,7 +11,7 @@ public class CraftZoglin extends CraftMonster implements Zoglin {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.Zoglin getHandle() {
+-        return (net.minecraft.world.entity.monster.Zoglin) this.entity;
++        return (net.minecraft.world.entity.monster.Zoglin) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftZombie.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftZombie.java
+index 056f0ebc8f2eabae22ed2e80f6f6ff6eb18973dc..d58fbe19173beb0b2d6ae2ae09454bfce16cff99 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftZombie.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftZombie.java
+@@ -14,7 +14,7 @@ public class CraftZombie extends CraftMonster implements Zombie {
+ 
+     @Override
+     public net.minecraft.world.entity.monster.zombie.Zombie getHandle() {
+-        return (net.minecraft.world.entity.monster.zombie.Zombie) this.entity;
++        return (net.minecraft.world.entity.monster.zombie.Zombie) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftZombieNautilus.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftZombieNautilus.java
+index 6ad86ba7abac537b42f8bb43bbb8d984cbbdf052..66d903c7448bfce5e77fed93abaf54d7326c7db4 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftZombieNautilus.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftZombieNautilus.java
+@@ -18,7 +18,7 @@ public class CraftZombieNautilus extends CraftAbstractNautilus implements org.bu
+ 
+     @Override
+     public ZombieNautilus getHandle() {
+-        return (ZombieNautilus) this.entity;
++        return (ZombieNautilus) difflux.PluginSafety.claimed(this.entity); // Difflux - plugin code past its island pauses the world first
+     }
+ 
+     @Override

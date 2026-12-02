@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6 (Leaf 26.3, Paper 26.3)
+
+- New, opt-in for the high edition: `-Ddifflux.pluginLock=true` runs listeners of plugins that aren't island-safe on
+  the island thread under one shared lock instead of pausing the world; plugin code pauses the world only when it
+  reaches past its island
+- High edition: far-link checks also cover brain memories, the last attacker and the owners of TNT, evoker fangs,
+  effect clouds and vexes
+
 ## 0.1.5 (Leaf 26.3, Paper 26.3)
 
 - High edition: a pause for a read or write past an island's limit lasts until the end of that unit of work; block

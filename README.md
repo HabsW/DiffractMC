@@ -12,7 +12,7 @@ engine from [Difflux](https://github.com/HabsW/DiffluxMC).
 
 ## Download
 
-**[Download diffract-26.3-0.1.5.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.5/diffract-26.3-0.1.5.jar)**
+**[Download diffract-26.3-0.1.6.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.6/diffract-26.3-0.1.6.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffractMC/releases).
 
@@ -30,7 +30,7 @@ compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could 
 3. Start it like Paper, or use [start.sh](start.sh), which picks the GC flags (set `MEMORY=` for the heap):
 
 ```
-java -Xms1G -Xmx2G -jar diffract-26.3-0.1.5.jar --nogui
+java -Xms1G -Xmx2G -jar diffract-26.3-0.1.6.jar --nogui
 ```
 
 Worlds, plugins and Paper configs work as they are. Diffract turns on some of Leaf's options by default. If you
@@ -122,6 +122,7 @@ Most settings are Leaf's, in `config/leaf-global.yml`. Diffract adds a few JVM f
 | `-Ddifflux.islandSafePlugins=A,B` | | plugins whose listeners may run in parallel |
 | `-Ddifflux.trustFoliaPlugins=true` | off | plugins with `folia-supported: true` count as island-safe |
 | `-Ddifflux.islandSafeListeners=Plugin:Event` | | trust one plugin's listeners for one event |
+| `-Ddifflux.pluginLock=true` | off | high edition: plugin listeners share one lock instead of pausing the world (new) |
 | `-Ddiffract.deferWaypoints=false` | on | Locator Bar updated on every move, like Paper |
 
 Plugins marked `difflux-island-safe: true` run their listeners in parallel in the high edition. All other

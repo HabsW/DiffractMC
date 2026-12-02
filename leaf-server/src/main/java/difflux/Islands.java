@@ -311,7 +311,7 @@ public final class Islands {
             } catch (final InterruptedException e) {
                 interrupted = true;
             }
-            safepoint();
+            pausePoint();
         }
         try {
             body.run();
@@ -437,6 +437,19 @@ public final class Islands {
             if ((++n & 63) == 0 && System.nanoTime() > deadline) {
                 return;
             }
+        }
+    }
+
+    /**
+     * Called by island code that waits in the middle of a unit of work (for the spawn lock, the plugin lock): parks
+     * for another thread's pause, but never ends a pause this thread keeps (unlike {@link #safepoint}).
+     */
+    public static void pausePoint() {
+        if (stopRequested && stopOwner != Thread.currentThread()) {
+            park();
+        }
+        if (abort) {
+            throw ABORTED;
         }
     }
 
@@ -593,7 +606,7 @@ public final class Islands {
      * Outside a parallel phase, or when already holding the world, it just runs {@code op}.
      */
     public static <T> T stopTheWorld(final Supplier<T> op) {
-        return stopTheWorld(op, false);
+        return stopTheWorld(op, false, false);
     }
 
     /**
@@ -602,10 +615,43 @@ public final class Islands {
      * also runs paused, and further far reads in it need no new pause. {@code -Ddifflux.keepPauses=false} ends it at once.
      */
     public static <T> T stopTheWorldKeep(final Supplier<T> op) {
-        return stopTheWorld(op, KEEP);
+        return stopTheWorld(op, KEEP, false);
     }
 
-    private static <T> T stopTheWorld(final Supplier<T> op, final boolean keep) {
+    /**
+     * Plugin code under the shared plugin lock reaches past this thread's limit: pause the other islands now and keep
+     * the pause until the end of this unit of work, so the rest of the plugin code sees a paused world as on Paper.
+     */
+    public static void escalate() {
+        if (mustStop()) {
+            escalations++;
+            stopTheWorld(() -> null, true, true);
+        }
+    }
+
+    public static long escalations;
+
+    /** Plugin code (under the shared plugin lock) is running on this thread. */
+    public static boolean inPluginCode() {
+        if (!PARALLEL) {
+            return false;
+        }
+        final Thread t = Thread.currentThread();
+        return t instanceof IslandThread it ? it.pluginDepth > 0 : t == mainThread && mainPluginDepth > 0;
+    }
+
+    private static int mainPluginDepth;
+
+    static void pluginCode(final int delta) {
+        final Thread t = Thread.currentThread();
+        if (t instanceof IslandThread it) {
+            it.pluginDepth += delta;
+        } else if (t == mainThread) {
+            mainPluginDepth += delta;
+        }
+    }
+
+    private static <T> T stopTheWorld(final Supplier<T> op, final boolean keep, final boolean force) {
         if (!mustStop()) {
             return op.get();
         }
@@ -713,7 +759,7 @@ public final class Islands {
         } finally {
             REQUESTERS.remove(self.threadId());
             synchronized (LOCK) {
-                if (owner && done && keep && !lockWaiters) {
+                if (owner && done && keep && (force || !lockWaiters)) {
                     // keep the pause until this thread's next safepoint: the rest of this unit of work runs paused
                     // too (see stopTheWorldKeep)
                     stickyOwner = self;
@@ -768,7 +814,11 @@ public final class Islands {
 
     /** True when the thread holding the pause waits (directly or through other lock holders) for a lock {@code self} holds. */
     private static boolean ownerWaitsFor(final Thread self) {
-        final Thread o = stopOwner;
+        return waitsFor(stopOwner, self);
+    }
+
+    /** True when thread {@code o} waits (directly or through other lock holders) for a lock {@code self} holds. */
+    static boolean waitsFor(final Thread o, final Thread self) {
         if (o == null || o == self) {
             return false;
         }
@@ -2023,7 +2073,7 @@ public final class Islands {
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
                 + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
-                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " handoffs=" + handoffs + " keptPauses=" + keptPauses
-                + PluginSafety.pauseSummary() + " " + Reach.summary();
+                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " handoffs=" + handoffs + " keptPauses=" + keptPauses + " escalations=" + escalations
+                + PluginSafety.pluginLockSummary() + PluginSafety.pauseSummary() + " " + Reach.summary();
     }
 }

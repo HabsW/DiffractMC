@@ -259,7 +259,24 @@ public final class Reach {
         if (e instanceof net.minecraft.world.entity.OwnableEntity oe && oe.getOwnerReference() != null && (o = oe.getOwner()) != null && far(e, o)) {
             return true;
         }
-        return e instanceof net.minecraft.world.entity.projectile.Projectile p && (o = p.getOwner()) != null && far(e, o);
+        // projectiles, primed TNT, evoker fangs, effect clouds, vexes: whoever caused them (not items: their thrower isn't read)
+        if (e instanceof net.minecraft.world.entity.TraceableEntity te && !(e instanceof net.minecraft.world.entity.item.ItemEntity)
+                && (o = te.getOwner()) != null && far(e, o)) {
+            return true;
+        }
+        if (e instanceof net.minecraft.world.entity.LivingEntity le) {
+            if ((o = le.getLastHurtByMob()) != null && far(e, o) || (o = le.getLastHurtMob()) != null && far(e, o)) {
+                return true;
+            }
+            // brain memories that hold an entity: attack, avoid, interaction and hurt-by targets (wardens, piglins,
+            // hoglins, breezes, axolotls, villagers, ...)
+            for (final net.minecraft.world.entity.ai.memory.MemorySlot<?> m : le.getBrain().diffluxMemorySlots()) {
+                if (m.value() instanceof net.minecraft.world.entity.Entity me && far(e, me)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean far(final net.minecraft.world.entity.Entity e, final net.minecraft.world.entity.Entity o) {

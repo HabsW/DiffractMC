@@ -19,6 +19,8 @@ public final class IslandThread extends TickThread {
     volatile Islands.Island island;
     /** Doing island work (counted in Islands.running); false while parked, waiting or idle. */
     volatile boolean working;
+    /** Depth of plugin code running under the shared plugin lock (PluginSafety.runPluginCode). */
+    int pluginDepth;
 
     final RandomSource random = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(
             net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());

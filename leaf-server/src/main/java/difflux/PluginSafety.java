@@ -298,6 +298,94 @@ public final class PluginSafety {
         return false;
     }
 
+    // ---------------------------------------------------------------- shared plugin lock (-Ddifflux.pluginLock)
+
+    /**
+     * {@code -Ddifflux.pluginLock=true}: listeners of plugins that aren't island-safe run on the island thread under one
+     * shared lock instead of pausing the world. Plugin code then runs one call at a time (as on Paper) while the other
+     * islands keep ticking; when it reaches past its island (a block, block entity or entity there, a world-wide entity
+     * list, anything Paper checks the thread for), the world pauses on the spot and stays paused until the end of that
+     * unit of work.
+     */
+    public static final boolean PLUGIN_LOCK = Boolean.getBoolean("difflux.pluginLock");
+
+    private static final class SharedLock extends java.util.concurrent.locks.ReentrantLock {
+        Thread holder() {
+            return this.getOwner();
+        }
+    }
+
+    private static final SharedLock PLUGIN_CODE = new SharedLock();
+    private static final java.util.concurrent.atomic.LongAdder PLUGIN_RUNS = new java.util.concurrent.atomic.LongAdder(),
+            PLUGIN_WAITS = new java.util.concurrent.atomic.LongAdder(), PLUGIN_HANDOFFS = new java.util.concurrent.atomic.LongAdder();
+
+    /** Runs plugin code on this island thread under the shared plugin lock (see {@link #PLUGIN_LOCK}). */
+    public static void runPluginCode(final Runnable code) {
+        boolean acquired = false;
+        if (!PLUGIN_CODE.isHeldByCurrentThread()) {
+            acquired = PLUGIN_CODE.tryLock();
+            if (!acquired) {
+                PLUGIN_WAITS.increment();
+                final long start = System.nanoTime();
+                boolean suspect = false;
+                while (!(acquired = PLUGIN_CODE.tryLock())) {
+                    Islands.pausePoint(); // a pause (another island's plugin code reaching out) parks this thread
+                    java.util.concurrent.locks.LockSupport.parkNanos(20_000L);
+                    // the holder waits for a lock this thread holds: it can't go on, so this thread's plugin code runs now
+                    if (System.nanoTime() - start > 10_000_000L && Islands.waitsFor(PLUGIN_CODE.holder(), Thread.currentThread())) {
+                        if (suspect) {
+                            PLUGIN_HANDOFFS.increment();
+                            break;
+                        }
+                        suspect = true;
+                    } else {
+                        suspect = false;
+                    }
+                }
+            }
+        }
+        PLUGIN_RUNS.increment();
+        Islands.pluginCode(1);
+        try {
+            code.run();
+        } finally {
+            Islands.pluginCode(-1);
+            if (acquired) {
+                PLUGIN_CODE.unlock();
+            }
+        }
+    }
+
+    /** Plugin code is about to use entity {@code e}: pause the world first if it lies past this thread's limit. */
+    public static <E extends net.minecraft.world.entity.Entity> E claimed(final E e) {
+        if (e != null && Islands.inPluginCode()) {
+            final int cx = net.minecraft.util.Mth.floor(e.getX()) >> 4, cz = net.minecraft.util.Mth.floor(e.getZ()) >> 4;
+            if (!Reach.ok(e.level(), cx, cz, cx, cz, true)) {
+                Islands.escalate();
+            }
+        }
+        return e;
+    }
+
+    /** Plugin code is about to use chunks [minCX..maxCX] x [minCZ..maxCZ]: pause the world first if they lie past the limit. */
+    public static void claim(final net.minecraft.world.level.Level level, final int minCX, final int minCZ, final int maxCX, final int maxCZ) {
+        if (Islands.inPluginCode() && !Reach.ok(level, minCX, minCZ, maxCX, maxCZ, true)) {
+            Islands.escalate();
+        }
+    }
+
+    /** Plugin code is about to read a whole world (all its entities): pause the world first. */
+    public static void claimWorld() {
+        if (Islands.inPluginCode()) {
+            Islands.escalate();
+        }
+    }
+
+    static String pluginLockSummary() {
+        return PLUGIN_LOCK ? " pluginLock=on pluginRuns=" + PLUGIN_RUNS.sum() + " pluginWaits=" + PLUGIN_WAITS.sum()
+                + " pluginHandoffs=" + PLUGIN_HANDOFFS.sum() : "";
+    }
+
     // ---------------------------------------------------------------- pauses per plugin
 
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.LongAdder> PAUSES = new java.util.concurrent.ConcurrentHashMap<>();
