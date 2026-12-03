@@ -117,6 +117,9 @@ Live heap on low2: Paper 581 MB, Leaf 552 MB, Diffract 478 MB. With the 40 plugi
 2,400, Diffract 166, with the plugin lock 123. The plugin lock is the default since 0.1.8. The only errors in the logs
 were Skript's update check (GitHub answered 403), on Paper too.
 
+2 hours of crowd with the 40 plugins and the plugin lock (0.1.7, high): 43.0 ms mean, p99 52.2 ms, 20.0 TPS, no errors
+besides plugin update checks. Heap after young GC 2.88 GB at 10-20 minutes, 2.94 GB in the last 10 minutes, no full GC.
+
 spread (200 players) ran out of memory at 6 GB on every server (Paper, Leaf, Difflux, Diffract), so it isn't in this
 session.
 

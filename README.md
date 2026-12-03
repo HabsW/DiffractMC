@@ -173,7 +173,7 @@ merge easily. Patch workflow and the benchmark kit: [docs/DEVELOPMENT.md](docs/D
 ## What to test next
 
 - Real old hardware instead of the emulated weak CPU and slow disk
-- Real players and long uptimes (the longest test so far was 30 minutes)
+- Real players and long uptimes (the longest test so far was 2 hours with 40 plugins)
 - Idle CPU: Folia uses less while nobody is online
 - Big plugin setups on real servers on the high edition
 
