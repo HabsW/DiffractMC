@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 08:22:02 +0100
+Subject: [PATCH] Diffract: recheck far links after plugin events
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 28fe0ace5719c12c72b65ca67d2b10589c27ec97..956ef99e885cf0a22beab0cc51fb70dc1e9c199a 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -48,11 +48,12 @@ class PaperEventManager {
+         if (listeners.length > 0 && difflux.Islands.mustStop() && !difflux.Islands.holdsPluginLock()) {
+             if (!difflux.PluginSafety.allIslandSafe(event, listeners)) {
+                 difflux.PluginSafety.countPause(event, listeners);
+-                if (difflux.PluginSafety.PLUGIN_LOCK) { difflux.PluginSafety.runPluginCode(() -> this.callEvent(event)); return; } // -Ddifflux.pluginLock: shared plugin lock instead of a pause
+-                difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
++                if (difflux.PluginSafety.PLUGIN_LOCK) difflux.PluginSafety.runPluginCode(() -> this.callEvent(event)); // -Ddifflux.pluginLock: shared plugin lock instead of a pause
++                else difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
++                difflux.PluginSafety.afterPluginEvent(event); // a far target, owner or leash holder set by a listener: the rest of the unit runs paused
+                 return;
+             }
+-            if (!difflux.Islands.inPluginCode()) { difflux.PluginSafety.runChecked(() -> this.callEvent(event)); return; } // island-safe listeners run inline with ownership checks (also in a checkerboard area)
++            if (!difflux.Islands.inPluginCode()) { difflux.PluginSafety.runChecked(() -> this.callEvent(event)); difflux.PluginSafety.afterPluginEvent(event); return; } // island-safe listeners run inline with ownership checks (also in a checkerboard area)
+         }
+         // Difflux end
+ 

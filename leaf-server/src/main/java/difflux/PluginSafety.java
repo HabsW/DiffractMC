@@ -301,13 +301,13 @@ public final class PluginSafety {
     // ---------------------------------------------------------------- shared plugin lock (-Ddifflux.pluginLock)
 
     /**
-     * {@code -Ddifflux.pluginLock=true}: listeners of plugins that aren't island-safe run on the island thread under one
+     * On by default ({@code -Ddifflux.pluginLock=false} turns it off): listeners of plugins that aren't island-safe run on the island thread under one
      * shared lock instead of pausing the world. Plugin code then runs one call at a time (as on Paper) while the other
      * islands keep ticking; when it reaches past its island (a block, block entity or entity there, a world-wide entity
      * list, anything Paper checks the thread for), the world pauses on the spot and stays paused until the end of that
      * unit of work.
      */
-    public static final boolean PLUGIN_LOCK = Boolean.getBoolean("difflux.pluginLock");
+    public static final boolean PLUGIN_LOCK = !"false".equalsIgnoreCase(System.getProperty("difflux.pluginLock"));
 
     private static final class SharedLock extends java.util.concurrent.locks.ReentrantLock {
         Thread holder() {
@@ -428,8 +428,10 @@ public final class PluginSafety {
             Islands.stopTheWorldRun(tick);
             return true;
         }
-        if (!Islands.holdsPluginLock() && (mustStopForClass(e.getClass()) || (e instanceof net.minecraft.world.entity.Mob m && m.diffluxPluginControls()))) {
-            isolateRun(tick);
+        // plugin code at the Minecraft (NMS) level reads and changes entities directly, past any ownership check: it
+        // always runs with the world paused, also in plugin lock mode
+        if (mustStopForClass(e.getClass()) || (e instanceof net.minecraft.world.entity.Mob m && m.diffluxPluginControls())) {
+            Islands.stopTheWorldRun(tick);
             return true;
         }
         return false;
@@ -444,6 +446,23 @@ public final class PluginSafety {
             }
         }
         return e;
+    }
+
+    /**
+     * After plugin code ran for an entity event (or set a mob's target): if the entity's target, owner, leash holder or
+     * memory now lies past the limit, the rest of this unit of work runs with the world paused.
+     */
+    public static void afterPluginEvent(final org.bukkit.event.Event event) {
+        if (event instanceof org.bukkit.event.entity.EntityEvent ee && Islands.mustStop()
+                && ee.getEntity() instanceof org.bukkit.craftbukkit.entity.CraftEntity ce) {
+            recheckLinks(ce.getHandleRaw());
+        }
+    }
+
+    public static void recheckLinks(final net.minecraft.world.entity.Entity e) {
+        if (e != null && Islands.mustStop() && Reach.linksFar(e)) {
+            Islands.stopTheWorldKeep(() -> null);
+        }
     }
 
     /** Plugin code is about to use chunks [minCX..maxCX] x [minCZ..maxCZ]: pause the world first if they lie past the limit. */

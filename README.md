@@ -12,7 +12,7 @@ engine from [Difflux](https://github.com/HabsW/DiffluxMC).
 
 ## Download
 
-**[Download diffract-26.3-0.1.7.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.7/diffract-26.3-0.1.7.jar)**
+**[Download diffract-26.3-0.1.8.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.8/diffract-26.3-0.1.8.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffractMC/releases).
 
@@ -30,11 +30,22 @@ compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could 
 3. Start it like Paper, or use [start.sh](start.sh), which picks the GC flags (set `MEMORY=` for the heap):
 
 ```
-java -Xms1G -Xmx2G -jar diffract-26.3-0.1.7.jar --nogui
+java -Xms1G -Xmx2G -jar diffract-26.3-0.1.8.jar --nogui
 ```
 
 Worlds, plugins and Paper configs work as they are. Diffract turns on some of Leaf's options by default. If you
 come from Leaf, start once without your old `config/leaf-global.yml` to get Diffract's defaults.
+
+Going back to Paper or Leaf: stop the server and start that jar again. Worlds, configs and plugin data are the same
+format, nothing needs converting.
+
+## Don't use this if
+
+- You need exactly Paper's behaviour (use [Diffluence](https://github.com/HabsW/DiffluenceMC) or Paper)
+- You want Leaf's options that change how the game plays (Diffract leaves those off)
+- On the high edition: a plugin replaces how the world ticks through Minecraft's internals, or you use Eigencraft /
+  Alternate Current redstone (that world then ticks on one thread)
+- You can't keep a backup and try it on a test copy first
 
 ## Editions
 
@@ -68,7 +79,17 @@ Same PC (Ryzen 9 9950X3D, CachyOS), bots as players, all servers at 20 TPS unles
 - \* Folia: tick time of one region. Folia ticks every region on its own, so far-apart players get very short
   ticks there. It used 2.08 cores for that, Diffract 1.72.
 
-The high-edition rows were measured on 2026-11-30 while other programs were running; on an idle desktop the same
+Latest session (Diffract 0.1.7, 2026-12-03, 2 runs each, 6 GB heap, 2 GB on 2 cores):
+
+| | Paper | Leaf | Diffract |
+|---|---|---|---|
+| 16 threads, 100 players in one town | 61.9 ms (16.1 TPS) | 47.3 ms | **15.3 ms** (high) |
+| Same with 40 plugins | 111.1 ms (9.0 TPS) | | **44.6 ms** (high) |
+| 2 weak cores, 10 players | 21.7 ms | 17.4 ms | **15.1 ms** (low) |
+
+The 40-plugin row uses the shared plugin lock, the default since 0.1.8 (without it 45.4 ms).
+
+The high-edition rows of the first table were measured on 2026-11-30 while other programs were running; on an idle desktop the same
 tests gave 14.6 and 13.7 ms. Numbers here and in the Difflux README come from different sessions, heap sizes and run
 lengths, so don't compare them with each other.
 
@@ -122,11 +143,12 @@ Most settings are Leaf's, in `config/leaf-global.yml`. Diffract adds a few JVM f
 | `-Ddifflux.islandSafePlugins=A,B` | | plugins whose listeners may run in parallel |
 | `-Ddifflux.trustFoliaPlugins=true` | off | plugins with `folia-supported: true` count as island-safe |
 | `-Ddifflux.islandSafeListeners=Plugin:Event` | | trust one plugin's listeners for one event |
-| `-Ddifflux.pluginLock=true` | off | high edition: plugin listeners share one lock instead of pausing the world (new) |
+| `-Ddifflux.pluginLock=false` | on | high edition: plugin listeners pause the world instead of sharing one lock |
 | `-Ddiffract.deferWaypoints=false` | on | Locator Bar updated on every move, like Paper |
 
 Plugins marked `difflux-island-safe: true` run their listeners in parallel in the high edition. All other
-plugins, and custom mob goals from plugins, run with the other areas paused, like on Paper. `folia-supported: true`
+plugins, and custom mob goals from plugins, run one call at a time under a shared lock and pause the other areas
+when they reach past their own, so they see the world like on Paper. `folia-supported: true`
 alone doesn't count, because such a plugin finds no Folia classes and may use code written for one thread
 (`-Ddifflux.trustFoliaPlugins=true` changes that). Not supported on the high edition: plugins that inject their
 own tick loops into Minecraft's internals (NMS). Custom entities, goals, brain behaviours, mob controls and map

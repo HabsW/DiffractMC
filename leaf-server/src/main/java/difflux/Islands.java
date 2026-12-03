@@ -798,6 +798,13 @@ public final class Islands {
                         slow = true;
                         slowStops++;
                         reportSlowStop(self);
+                    } else if (slow && System.nanoTime() - waitStart > 2 * SLOW_STOP_NANOS) {
+                        // still waiting after the report: the threads left wait for something no lock owner explains
+                        // (a latch, a future, a plain wait()). Go on rather than freeze, and stay single-threaded.
+                        lockWaiters = true;
+                        stuckPauses++;
+                        fallback("a pause waited " + (2 * SLOW_STOP_NANOS / 1_000_000_000L) + " s for island threads that wait for something it can't trace", -1);
+                        break;
                     }
                 }
             }
@@ -895,6 +902,9 @@ public final class Islands {
                 .limit(6).map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName() + ":" + f.getLineNumber())
                 .reduce((a, b) -> a + " < " + b).orElse("?"));
         final int cut = site.indexOf(" < ", site.indexOf(" < ") + 3);
+        if (AUTO_FALLBACK) {
+            fallback("a pause was needed while holding a lock the running pause waited for", 600);
+        }
         if (HANDOFF_SITES.size() < 8 && HANDOFF_SITES.add(cut > 0 ? site.substring(0, cut) : site)) {
             LOGGER.warn("a pause was needed while holding a lock that the running pause waits for (code that fires an event "
                     + "while holding a lock); ran it inside the running pause instead of waiting forever, from {}", site);
@@ -953,7 +963,7 @@ public final class Islands {
 
     /** A stop that waits this long (default 5 s) for the other islands logs what they are doing (at most once a minute). */
     static final long SLOW_STOP_NANOS = Long.getLong("difflux.slowStopMillis", 5000L) * 1_000_000L;
-    public static long slowStops;
+    public static long slowStops, stuckPauses;
     private static long lastSlowReport;
 
     private static void reportSlowStop(final Thread owner) {
@@ -1112,7 +1122,7 @@ public final class Islands {
             } catch (final Throwable t) {
                 if (t != ABORTED) {
                     is.failure = t;
-                    abort = true;
+                    abort = CRASH_ON_FAILURE || abort; // else the other islands finish their tick
                 }
             } finally {
                 resetThreadState(self);
@@ -1288,7 +1298,7 @@ public final class Islands {
                             this.failure = t;
                         }
                     }
-                    if (t != ABORTED && this.island != null) {
+                    if (t != ABORTED && this.island != null && CRASH_ON_FAILURE) {
                         abort = true;
                     }
                 } finally {
@@ -1679,9 +1689,84 @@ public final class Islands {
     /** Run the island phases of all worlds as one parallel phase (Overworld, Nether, End together). */
     public static final boolean JOINT_WORLDS = ENABLED && Boolean.parseBoolean(System.getProperty("difflux.jointWorlds", "true"));
 
+    // ---------------------------------------------------------------- single-threaded fallback
+
+    /**
+     * {@code -Ddifflux.onFailure=crash}: an exception in island code crashes the server, as on Paper. By default it is
+     * logged, the failed island's remaining scheduled ticks run next tick, and the server ticks single-threaded until
+     * restart.
+     */
+    static final boolean CRASH_ON_FAILURE = "crash".equalsIgnoreCase(System.getProperty("difflux.onFailure"));
+    /** {@code -Ddifflux.autoFallback=false}: no single-threaded spells after pause handoffs or pause-heavy ticks (tests). */
+    static final boolean AUTO_FALLBACK = !"false".equalsIgnoreCase(System.getProperty("difflux.autoFallback"));
+    private static volatile boolean fallbackForever, fallbackTimed;
+    private static volatile long fallbackDeadline;
+    private static volatile String fallbackReason;
+    public static long fallbacks;
+
+    /** Tick single-threaded for {@code seconds} (negative: until restart), logged with the reason. */
+    public static void fallback(final String reason, final long seconds) {
+        if (seconds < 0) {
+            fallbackForever = true;
+        } else {
+            if (fallbackForever || (fallbackTimed && fallbackDeadline - System.nanoTime() > seconds * 1_000_000_000L)) {
+                return; // a longer spell is already running
+            }
+            fallbackDeadline = System.nanoTime() + seconds * 1_000_000_000L;
+            fallbackTimed = true;
+        }
+        fallbackReason = reason;
+        fallbacks++;
+        LOGGER.warn("ticking single-threaded {}: {}", seconds < 0 ? "until restart" : "for " + seconds + " s", reason);
+    }
+
+    public static boolean inFallback() {
+        if (fallbackForever) {
+            return true;
+        }
+        if (fallbackTimed) {
+            if (System.nanoTime() - fallbackDeadline < 0) {
+                return true;
+            }
+            fallbackTimed = false;
+            LOGGER.info("multicore ticking again after a single-threaded spell ({})", fallbackReason);
+        }
+        return false;
+    }
+
+    // per-phase averages for /difflux (tick thread only)
+    private static double avgPhaseNanos, avgPausedNanos;
+    private static long stwAtPhaseStart;
+    private static int pauseHeavyPhases;
+
+    private static void phaseDone(final long phase) {
+        final long paused = Math.min(phase, stwNanos - stwAtPhaseStart);
+        avgPhaseNanos += (phase - avgPhaseNanos) * 0.05;
+        avgPausedNanos += (paused - avgPausedNanos) * 0.05;
+        // pauses took most of the multicore part for a while: one thread does the same work without the pauses
+        pauseHeavyPhases = phase > 2_000_000L && paused > phase * 0.85 ? pauseHeavyPhases + 1 : 0;
+        if (pauseHeavyPhases >= 600 && AUTO_FALLBACK) {
+            pauseHeavyPhases = 0;
+            fallback("pauses took more than 85% of the multicore part of the tick for 600 ticks", 600);
+        }
+    }
+
+    /** Tick time, multicore part and paused part (averages), and the single-threaded spell, for /difflux. */
+    static String tickSummary() {
+        final double tick = net.minecraft.server.MinecraftServer.getServer().getAverageTickTimeNanos();
+        final double multi = Math.max(0.0, avgPhaseNanos - avgPausedNanos);
+        return String.format(java.util.Locale.ROOT, " tickMs=%.1f multicoreMs=%.1f pausedMs=%.1f singleThreaded=%.0f%%", tick / 1e6,
+                multi / 1e6, avgPausedNanos / 1e6, tick > 0 ? Math.min(100.0, Math.max(0.0, 100.0 * (tick - multi) / tick)) : 100.0)
+                + (inFallback() ? " fallback=\"" + fallbackReason + "\"" : "") + " fallbacks=" + fallbacks;
+    }
+
     /** Island mode is used unless the level had fewer than two islands recently, or redstone is not vanilla. */
     public static boolean wantIslandMode(final ServerLevel level) {
         if (!ENABLED || THREADS < 1) {
+            return false;
+        }
+        if (inFallback()) {
+            serialPhases++;
             return false;
         }
         if (level.paperConfig().misc.redstoneImplementation != io.papermc.paper.configuration.WorldConfiguration.Misc.RedstoneImplementation.VANILLA) {
@@ -1953,6 +2038,7 @@ public final class Islands {
     /** Runs the islands of every prepared level together (one parallel phase across worlds). */
     public static void runPrepared(final List<Prepared> levels) {
         final long r0 = System.nanoTime();
+        stwAtPhaseStart = stwNanos;
         final ArrayList<Island> all = new ArrayList<>();
         for (final Prepared p : levels) {
             for (final Island is : p.islands) {
@@ -2029,7 +2115,9 @@ public final class Islands {
             islandSum += sorted.length;
         }
         maxIslands = Math.max(maxIslands, sorted.length);
-        phaseNanos += System.nanoTime() - r0;
+        final long phase = System.nanoTime() - r0;
+        phaseNanos += phase;
+        phaseDone(phase);
     }
 
     /** After {@link #runPrepared}: replays the level's deferred bookkeeping in island order; rethrows failures. */
@@ -2092,6 +2180,24 @@ public final class Islands {
             level.diffluxIslandRecheck = RECHECK_TICKS;
             serialPhases++;
         }
+        if (failure != null && !CRASH_ON_FAILURE && !(failure instanceof VirtualMachineError && !(failure instanceof StackOverflowError))) {
+            // the failed island's scheduled ticks that didn't run yet run next tick; everything else in it ticks next tick anyway
+            for (final Island is : islands) {
+                if (is.failure != null) {
+                    for (final ScheduledTick<?> st : is.blockTickSet) {
+                        @SuppressWarnings("unchecked") final ScheduledTick<Block> b = (ScheduledTick<Block>) st;
+                        level.diffluxBlockTicks().schedule(b);
+                    }
+                    for (final ScheduledTick<?> st : is.fluidTickSet) {
+                        @SuppressWarnings("unchecked") final ScheduledTick<Fluid> f = (ScheduledTick<Fluid>) st;
+                        level.diffluxFluidTicks().schedule(f);
+                    }
+                }
+            }
+            LOGGER.error("Exception in island tick; the server goes on single-threaded (-Ddifflux.onFailure=crash stops it as Paper does)", failure);
+            fallback("an island failed: " + failure, -1);
+            return;
+        }
         if (failure != null) {
             LOGGER.error("Exception in island tick", failure);
             if (failure instanceof RuntimeException re) {
@@ -2122,7 +2228,7 @@ public final class Islands {
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
                 + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
-                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " handoffs=" + handoffs + " keptPauses=" + keptPauses + " escalations=" + escalations
-                + PluginSafety.pluginLockSummary() + PluginSafety.pauseSummary() + " " + Reach.summary();
+                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " stuckPauses=" + stuckPauses + " handoffs=" + handoffs + " keptPauses=" + keptPauses + " escalations=" + escalations
+                + tickSummary() + PluginSafety.pluginLockSummary() + PluginSafety.pauseSummary() + " " + Reach.summary();
     }
 }

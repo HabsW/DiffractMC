@@ -74,8 +74,9 @@ Differences from Paper in the high edition:
 - Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
   thread.
 
-Plugins work without changes. Their event listeners and custom mob goals run while the other islands are
-paused. Plugins marked `difflux-island-safe: true` in `plugin.yml` run their listeners in parallel.
+Plugins work without changes. Their event listeners and custom mob goals run one call at a time under a shared
+lock and pause the other islands when they reach past their own (`-Ddifflux.pluginLock=false`: always paused, as
+before 0.1.8). Plugins marked `difflux-island-safe: true` in `plugin.yml` run their listeners in parallel.
 `folia-supported: true` alone doesn't count (`-Ddifflux.trustFoliaPlugins=true` changes that). Plugins that inject
 their own tick loops into Minecraft's internals (NMS) are not supported on the high edition. Plugin code inside mob AI
 runs with the other islands paused: custom entities, goals, brain behaviours and sensors, vanilla goals holding a

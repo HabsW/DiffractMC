@@ -103,6 +103,23 @@ The server's disk limited to 120 IOPS and 110 MB/s, otherwise like low2.
 test runs at about 16 TPS while the rest of the world runs at 20. Diffract and the others tick the whole server
 at once, so their number is the whole tick.
 
+### 0.1.7 (same session, 2 runs each, 2026-12-03)
+
+Paper 26.3 build 273, Leaf 26.3, Diffract 0.1.7, 6 GB heap (2 GB on low2), 1,200 warmup and 2,400 measured ticks.
+
+| | Paper | Leaf | Diffract | Diffract, plugin lock on |
+|---|---|---|---|---|
+| crowd (high) | 61.9 ms, p99 75.8 | 47.3 ms, p99 59.2 | 15.3 ms, p99 22.5 | |
+| crowd with the 40 plugins below (high) | 111.1 ms, p99 128.9 | | 45.4 ms, p99 57.5 | 44.6 ms, p99 55.7 |
+| low2 (low) | 21.7 ms, p99 34.9 | 17.4 ms, p99 32.5 | 15.1 ms, p99 28.5 | |
+
+Live heap on low2: Paper 581 MB, Leaf 552 MB, Diffract 478 MB. With the 40 plugins, ticks over 50 ms: Paper 2,400 of
+2,400, Diffract 166, with the plugin lock 123. The plugin lock is the default since 0.1.8. The only errors in the logs
+were Skript's update check (GitHub answered 403), on Paper too.
+
+spread (200 players) ran out of memory at 6 GB on every server (Paper, Leaf, Difflux, Diffract), so it isn't in this
+session.
+
 ### crowd with 12 plugins (0.1.1, 2 runs each, 2026-12-01)
 
 The crowd test with LuckPerms, EssentialsX, WorldEdit, WorldGuard, CoreProtect, ViaVersion, Chunky,

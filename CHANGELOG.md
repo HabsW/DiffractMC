@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.8 (Leaf 26.3, Paper 26.3)
+
+- High edition: the shared plugin lock is on by default (`-Ddifflux.pluginLock=false` turns it off); with 100
+  players and 40 plugins it ran 44.6 ms vs 45.4 ms and had fewer ticks over 50 ms
+- High edition: an exception in island code is logged and the server ticks single-threaded instead of crashing
+  (`-Ddifflux.onFailure=crash` keeps Paper's behaviour); a pause stuck for 10 seconds goes on single-threaded
+  instead of freezing; `/difflux` shows the single-threaded share of the tick and any fallback
+- High edition: NMS-level plugin code runs paused, also with the plugin lock; far entity changes by plugin code
+  through Minecraft's methods pause first; a far target set by a listener makes the rest of the unit run paused
+- README: latest numbers, "Don't use this if", going back to Paper
+
 ## 0.1.7 (Leaf 26.3, Paper 26.3)
 
 - High edition, shared plugin lock: also covers plugin mob goals, brain behaviours, custom entities, replaced mob
