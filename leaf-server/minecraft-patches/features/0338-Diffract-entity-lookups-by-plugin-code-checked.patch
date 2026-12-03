@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 16:35:24 +0100
+Subject: [PATCH] Diffract: entity lookups by plugin code checked
+
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index d848a99ecf7c1d2366fc28d0734f1c76fe840d0f..38f835f9a973c72a50959761e63d8f0e5125907a 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -3009,7 +3009,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public @Nullable Entity getEntity(final int id) {
+-        return this.getEntities().get(id);
++        return difflux.PluginSafety.claimed(this.getEntities().get(id)); // Difflux - a far entity looked up by plugin code: the rest of the unit runs paused
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 9501fcb997a17e437fb2b27fd5afcaed5906faf2..a5fe49ac31bff0fb52e2afed16b94e2591c95b46 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -2105,7 +2105,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public abstract @Nullable Entity getEntity(int id);
+ 
+     public @Nullable Entity getEntity(final UUID uuid) {
+-        return this.getEntities().get(uuid);
++        return difflux.PluginSafety.claimed(this.getEntities().get(uuid)); // Difflux - a far entity looked up by plugin code: the rest of the unit runs paused
+     }
+ 
+     public @Nullable Entity getEntityInAnyDimension(final UUID uuid) {

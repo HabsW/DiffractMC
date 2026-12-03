@@ -103,6 +103,12 @@ The server's disk limited to 120 IOPS and 110 MB/s, otherwise like low2.
 test runs at about 16 TPS while the rest of the world runs at 20. Diffract and the others tick the whole server
 at once, so their number is the whole tick.
 
+### 0.1.9 checks (1 run each, 2026-12-03)
+
+High edition: tick-by-tick timing against Paper, 11,590 lines, all equal. Lock probes and the chaos plugin with
+`-Ddifflux.autoFallback=false` (so they stay multicore): no errors, plugin goals never on two threads at once, no
+handoffs or stuck pauses.
+
 ### 0.1.7 (same session, 2 runs each, 2026-12-03)
 
 Paper 26.3 build 273, Leaf 26.3, Diffract 0.1.7, 6 GB heap (2 GB on low2), 1,200 warmup and 2,400 measured ticks.

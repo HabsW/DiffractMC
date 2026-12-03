@@ -20,6 +20,15 @@ public final class DiffluxCommand extends Command {
             return true;
         }
         sender.sendMessage(diffluence.DiffluenceVersion.describe());
+        final String status = Islands.fallbackStatus();
+        if (status == null) {
+            sender.sendMessage(net.kyori.adventure.text.Component.text(Islands.ENABLED && Islands.THREADS > 0
+                    ? "Multicore ticking: on" : "Multicore ticking: off", net.kyori.adventure.text.format.NamedTextColor.GREEN));
+        } else {
+            for (final String line : status.split("\n")) {
+                sender.sendMessage(net.kyori.adventure.text.Component.text(line, net.kyori.adventure.text.format.NamedTextColor.RED));
+            }
+        }
         for (final String line : lines(Islands.statsLine())) {
             sender.sendMessage(line);
         }

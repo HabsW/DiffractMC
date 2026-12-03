@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9 (Leaf 26.3, Paper 26.3)
+
+- High edition: an exception in island code makes only that world tick single-threaded; while anything ticks
+  single-threaded until restart, the console says so every 5 minutes and `/difflux` shows it first
+- High edition: a pause waits for threads that are still running (slow plugin code) and only goes on without
+  threads stuck on something it can't trace; threads that ran on during another thread's pause park again at their
+  next block or entity access
+- High edition: plugin listeners slower than 100 ms while islands tick are logged with the plugin; `/difflux` shows
+  plugin lock held and wait times
+- High edition: plugin code looking up a far entity by id or UUID through Minecraft's methods pauses first
+
 ## 0.1.8 (Leaf 26.3, Paper 26.3)
 
 - High edition: the shared plugin lock is on by default (`-Ddifflux.pluginLock=false` turns it off); with 100

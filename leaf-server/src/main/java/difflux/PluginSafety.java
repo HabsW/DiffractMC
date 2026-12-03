@@ -317,7 +317,8 @@ public final class PluginSafety {
 
     private static final SharedLock PLUGIN_CODE = new SharedLock();
     private static final java.util.concurrent.atomic.LongAdder PLUGIN_RUNS = new java.util.concurrent.atomic.LongAdder(),
-            PLUGIN_WAITS = new java.util.concurrent.atomic.LongAdder(), PLUGIN_HANDOFFS = new java.util.concurrent.atomic.LongAdder();
+            PLUGIN_WAITS = new java.util.concurrent.atomic.LongAdder(), PLUGIN_HANDOFFS = new java.util.concurrent.atomic.LongAdder(),
+            LOCK_WAIT_NANOS = new java.util.concurrent.atomic.LongAdder(), LOCK_HELD_NANOS = new java.util.concurrent.atomic.LongAdder();
 
     /** Runs plugin code on this island thread under the shared plugin lock (see {@link #PLUGIN_LOCK}). */
     public static void runPluginCode(final Runnable code) {
@@ -343,11 +344,13 @@ public final class PluginSafety {
                         suspect = false;
                     }
                 }
+                LOCK_WAIT_NANOS.add(System.nanoTime() - start);
             }
         }
         PLUGIN_RUNS.increment();
         Islands.pluginCode(1);
         Islands.lockedCode(1);
+        final long held = acquired ? System.nanoTime() : 0L;
         try {
             code.run();
         } finally {
@@ -357,8 +360,38 @@ public final class PluginSafety {
                 Islands.endPluginPause();
             }
             if (acquired) {
+                LOCK_HELD_NANOS.add(System.nanoTime() - held);
                 PLUGIN_CODE.unlock();
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- slow plugin calls
+
+    /** A listener call during the island phase longer than this (default 100 ms) is logged with its plugin. */
+    static final long SLOW_CALL_NANOS = Long.getLong("difflux.slowPluginCallMillis", 100L) * 1_000_000L;
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.LongAdder> SLOW_CALLS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> SLOW_CALL_LOGGED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * After a plugin's listener ran during the island phase: a slow call (a database or web request on the server
+     * thread) holds up every pause and every other plugin call meanwhile, so it is counted and logged with the plugin
+     * (at most once per plugin every 5 minutes).
+     */
+    public static void timed(final org.bukkit.plugin.Plugin plugin, final org.bukkit.event.Event event, final long t0) {
+        final long took = System.nanoTime() - t0;
+        if (took < SLOW_CALL_NANOS) {
+            return;
+        }
+        final String name = plugin.getName();
+        SLOW_CALLS.computeIfAbsent(name, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+        final long now = System.nanoTime();
+        final Long last = SLOW_CALL_LOGGED.get(name);
+        if (last == null || now - last > 300_000_000_000L) {
+            SLOW_CALL_LOGGED.put(name, now); // two threads logging the same plugin at once is harmless
+            org.slf4j.LoggerFactory.getLogger("Difflux").warn("{} took {} ms for one {} while islands were ticking. Pauses and other "
+                    + "plugin calls wait for it; slow work (database, web requests) belongs in an async task. /difflux counts these.",
+                    name, took / 1_000_000L, event.getEventName());
         }
     }
 
@@ -479,9 +512,21 @@ public final class PluginSafety {
         }
     }
 
+    static String slowCallSummary() {
+        if (SLOW_CALLS.isEmpty()) {
+            return "";
+        }
+        final StringBuilder sb = new StringBuilder(" slowPluginCalls=");
+        SLOW_CALLS.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum())).limit(8)
+                .forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue().sum()).append(','));
+        sb.setLength(sb.length() - 1);
+        return sb.toString();
+    }
+
     static String pluginLockSummary() {
         return PLUGIN_LOCK ? " pluginLock=on pluginRuns=" + PLUGIN_RUNS.sum() + " pluginWaits=" + PLUGIN_WAITS.sum()
-                + " pluginHandoffs=" + PLUGIN_HANDOFFS.sum() : "";
+                + " pluginHandoffs=" + PLUGIN_HANDOFFS.sum() + " pluginLockHeldMs=" + LOCK_HELD_NANOS.sum() / 1_000_000L
+                + " pluginLockWaitMs=" + LOCK_WAIT_NANOS.sum() / 1_000_000L : "";
     }
 
     // ---------------------------------------------------------------- pauses per plugin

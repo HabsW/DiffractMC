@@ -446,7 +446,7 @@ public final class Islands {
      */
     public static void pausePoint() {
         if (stopRequested && stopOwner != Thread.currentThread()) {
-            park();
+            park(true);
         }
         if (abort) {
             throw ABORTED;
@@ -462,8 +462,9 @@ public final class Islands {
             fuzz();
         }
         if (stopRequested) {
-            park();
+            park(false);
         }
+        setEscaped(Thread.currentThread(), false);
         if (abort) {
             throw ABORTED;
         }
@@ -517,27 +518,91 @@ public final class Islands {
         return t instanceof IslandThread it ? it.working : t == mainThread && mainWorking;
     }
 
-    private static void park() {
+    /**
+     * Parks until the current pause ends. {@code midUnit}: the thread may hold locks (it waits in the middle of a unit
+     * of work, or runs on after a handoff); if the thread holding the pause waits for one of them, this thread runs on
+     * until it lets go and parks again at its next block or entity access ({@link #repark}).
+     */
+    private static void park(final boolean midUnit) {
+        final Thread self = Thread.currentThread();
         synchronized (LOCK) {
-            if (!stopRequested || stopOwner == Thread.currentThread()) {
+            if (!stopRequested || stopOwner == self) {
+                return;
+            }
+            if (midUnit && waitsFor(stopOwner, self)) {
+                setEscaped(self, true);
+                escapes++;
                 return;
             }
             running--;
             setWorking(false);
-            PARKED.add(Thread.currentThread().threadId());
+            PARKED.add(self.threadId());
             LOCK.notifyAll();
         }
-        spinWhile(() -> stopRequested, Math.min(SPIN_NANOS, 2 * avgStopNanos));
+        if (!midUnit) {
+            spinWhile(() -> stopRequested, Math.min(SPIN_NANOS, 2 * avgStopNanos));
+        }
         boolean interrupted = false;
         synchronized (LOCK) {
-            while (stopRequested) {
-                interrupted |= waitLock();
+            try {
+                if (!midUnit) {
+                    while (stopRequested) {
+                        interrupted |= waitLock();
+                    }
+                } else {
+                    while (stopRequested) {
+                        interrupted |= waitLock(1L);
+                        if (stopRequested && waitsFor(stopOwner, self)) {
+                            setEscaped(self, true);
+                            escapes++;
+                            break;
+                        }
+                    }
+                }
+            } finally {
+                PARKED.remove(self.threadId());
+                running++;
+                setWorking(true);
             }
-            PARKED.remove(Thread.currentThread().threadId());
-            running++;
-            setWorking(true);
         }
         reinterrupt(interrupted);
+    }
+
+    /**
+     * A thread that ran on while another thread held the pause (it was handed the pause, or the pause stopped waiting
+     * for it) parks here, at its next block or entity access, until that pause ends. Called by the reach checks.
+     */
+    public static void repark() {
+        if (!stopRequested) {
+            setEscaped(Thread.currentThread(), false);
+            return;
+        }
+        final Thread self = Thread.currentThread();
+        if (stopOwner == self || stickyOwner == self) {
+            return;
+        }
+        reparks++;
+        park(true);
+        if (!stopRequested) {
+            setEscaped(self, false);
+        }
+    }
+
+    public static long escapes, reparks;
+    static volatile boolean mainEscaped;
+
+    static boolean escaped(final Thread t) {
+        return t instanceof IslandThread it ? it.escaped : t == mainThread && mainEscaped;
+    }
+
+    static void setEscaped(final Thread t, final boolean v) {
+        if (t instanceof IslandThread it) {
+            if (it.escaped != v) {
+                it.escaped = v;
+            }
+        } else if (t == mainThread && mainEscaped != v) {
+            mainEscaped = v;
+        }
     }
 
     private static void enter() {
@@ -780,6 +845,9 @@ public final class Islands {
                             stopOwner = pausedOwner;
                         }
                     }
+                    // the paused owner goes on once this thread lets go of its lock: this thread parks again at its
+                    // next block or entity access instead of running beside it
+                    setEscaped(self, true);
                 }
             }
             spinWhile(() -> running > 0);
@@ -794,15 +862,26 @@ public final class Islands {
                         break;
                     }
                     interrupted |= waitLock(1L);
-                    if (!slow && System.nanoTime() - waitStart > SLOW_STOP_NANOS) {
-                        slow = true;
-                        slowStops++;
-                        reportSlowStop(self);
-                    } else if (slow && System.nanoTime() - waitStart > 2 * SLOW_STOP_NANOS) {
-                        // still waiting after the report: the threads left wait for something no lock owner explains
-                        // (a latch, a future, a plain wait()). Go on rather than freeze, and stay single-threaded.
+                    final long waited = System.nanoTime() - waitStart;
+                    if (waited > SLOW_STOP_NANOS) {
+                        if (!slow) {
+                            slow = true;
+                            slowStops++;
+                        }
+                        reportSlowStop(self); // at most once a minute
+                    }
+                    if (slow && waited > 2 * SLOW_STOP_NANOS && !anyRunnable(self)) {
+                        // every thread left has waited 10 s for something no lock owner explains (a latch, a future,
+                        // a plain wait()). A thread that is still running (slow plugin code, a database call) is
+                        // waited for, as Paper's tick would. Go on rather than freeze; the threads left park at
+                        // their next block or entity access, and the server stays single-threaded.
                         lockWaiters = true;
                         stuckPauses++;
+                        for (final Thread t : PARTICIPANTS) {
+                            if (t != self && working(t) && !PARKED.contains(t.threadId())) {
+                                setEscaped(t, true);
+                            }
+                        }
                         fallback("a pause waited " + (2 * SLOW_STOP_NANOS / 1_000_000_000L) + " s for island threads that wait for something it can't trace", -1);
                         break;
                     }
@@ -959,6 +1038,16 @@ public final class Islands {
             }
         }
         return n;
+    }
+
+    /** A participant other than {@code self} that still runs (not parked, not waiting): slow, not stuck. */
+    private static boolean anyRunnable(final Thread self) {
+        for (final Thread t : PARTICIPANTS) {
+            if (t != self && working(t) && !PARKED.contains(t.threadId()) && t.getState() == Thread.State.RUNNABLE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A stop that waits this long (default 5 s) for the other islands logs what they are doing (at most once a minute). */
@@ -1702,7 +1791,11 @@ public final class Islands {
     private static volatile boolean fallbackForever, fallbackTimed;
     private static volatile long fallbackDeadline;
     private static volatile String fallbackReason;
+    private static volatile long fallbackSince;
     public static long fallbacks;
+    /** Worlds whose island failed: they tick single-threaded until restart, the others keep their islands (tick thread only). */
+    private static final java.util.Map<ServerLevel, String> FAILED_WORLDS = new java.util.WeakHashMap<>();
+    private static long lastReminder;
 
     /** Tick single-threaded for {@code seconds} (negative: until restart), logged with the reason. */
     public static void fallback(final String reason, final long seconds) {
@@ -1716,8 +1809,52 @@ public final class Islands {
             fallbackTimed = true;
         }
         fallbackReason = reason;
+        fallbackSince = System.currentTimeMillis();
+        lastReminder = System.nanoTime();
         fallbacks++;
         LOGGER.warn("ticking single-threaded {}: {}", seconds < 0 ? "until restart" : "for " + seconds + " s", reason);
+    }
+
+    /** One world ticks single-threaded until restart (its island failed); the other worlds keep ticking on several cores. */
+    static void worldFallback(final ServerLevel level, final String reason) {
+        FAILED_WORLDS.put(level, clock(System.currentTimeMillis()) + ": " + reason);
+        lastReminder = System.nanoTime();
+        fallbacks++;
+        LOGGER.warn("world {} ticks single-threaded until restart, the other worlds keep their islands: {}",
+                level.getWorld().getName(), reason);
+    }
+
+    private static String clock(final long millis) {
+        return java.time.LocalTime.ofInstant(java.time.Instant.ofEpochMilli(millis), java.time.ZoneId.systemDefault())
+                .truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString();
+    }
+
+    /** What ticks single-threaded and why, or null when nothing does (for /difflux and the reminders). */
+    public static String fallbackStatus() {
+        final StringBuilder sb = new StringBuilder();
+        if (fallbackForever) {
+            sb.append("Ticking single-threaded until restart (since ").append(clock(fallbackSince)).append("): ").append(fallbackReason);
+        } else if (fallbackTimed && System.nanoTime() - fallbackDeadline < 0) {
+            sb.append("Ticking single-threaded for ").append((fallbackDeadline - System.nanoTime()) / 1_000_000_000L)
+                    .append(" more s (since ").append(clock(fallbackSince)).append("): ").append(fallbackReason);
+        }
+        for (final java.util.Map.Entry<ServerLevel, String> e : FAILED_WORLDS.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append("World ").append(e.getKey().getWorld().getName()).append(" ticks single-threaded until restart (since ").append(e.getValue()).append(')');
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /** Every 5 minutes while something ticks single-threaded until restart: say so, so it isn't missed for days. */
+    private static void remindFallback() {
+        final long now = System.nanoTime();
+        if (now - lastReminder < 300_000_000_000L || !(fallbackForever || !FAILED_WORLDS.isEmpty())) {
+            return;
+        }
+        lastReminder = now;
+        LOGGER.warn("{}. Multicore ticking comes back after a restart; /difflux shows the counters.", fallbackStatus());
     }
 
     public static boolean inFallback() {
@@ -1757,7 +1894,7 @@ public final class Islands {
         final double multi = Math.max(0.0, avgPhaseNanos - avgPausedNanos);
         return String.format(java.util.Locale.ROOT, " tickMs=%.1f multicoreMs=%.1f pausedMs=%.1f singleThreaded=%.0f%%", tick / 1e6,
                 multi / 1e6, avgPausedNanos / 1e6, tick > 0 ? Math.min(100.0, Math.max(0.0, 100.0 * (tick - multi) / tick)) : 100.0)
-                + (inFallback() ? " fallback=\"" + fallbackReason + "\"" : "") + " fallbacks=" + fallbacks;
+                + " singleThreadedNow=" + (inFallback() ? "all" : FAILED_WORLDS.isEmpty() ? "no" : FAILED_WORLDS.size() + "worlds") + " fallbacks=" + fallbacks;
     }
 
     /** Island mode is used unless the level had fewer than two islands recently, or redstone is not vanilla. */
@@ -1765,7 +1902,8 @@ public final class Islands {
         if (!ENABLED || THREADS < 1) {
             return false;
         }
-        if (inFallback()) {
+        remindFallback();
+        if (inFallback() || (!FAILED_WORLDS.isEmpty() && FAILED_WORLDS.containsKey(level))) {
             serialPhases++;
             return false;
         }
@@ -2194,8 +2332,8 @@ public final class Islands {
                     }
                 }
             }
-            LOGGER.error("Exception in island tick; the server goes on single-threaded (-Ddifflux.onFailure=crash stops it as Paper does)", failure);
-            fallback("an island failed: " + failure, -1);
+            LOGGER.error("Exception in island tick; this world goes on single-threaded (-Ddifflux.onFailure=crash stops the server as Paper does)", failure);
+            worldFallback(level, "an island failed: " + failure);
             return;
         }
         if (failure != null) {
@@ -2228,7 +2366,7 @@ public final class Islands {
                 + " maxIslands=" + maxIslands + " stw=" + stwCount + " stwMs=" + String.format("%.1f", stwNanos / 1e6)
                 + " deferred=" + deferred + " partitionMs=" + String.format("%.1f", partitionNanos / 1e6)
                 + " phaseMs=" + String.format("%.1f", phaseNanos / 1e6) + " checkerPhases=" + CHECKER_PHASES.sum() + " helpers=" + HELPERS
-                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " stuckPauses=" + stuckPauses + " handoffs=" + handoffs + " keptPauses=" + keptPauses + " escalations=" + escalations
-                + tickSummary() + PluginSafety.pluginLockSummary() + PluginSafety.pauseSummary() + " " + Reach.summary();
+                + " slots=" + SLOTS + " cores=" + Cpu.CORES + " avgStopUs=" + avgStopNanos / 1000 + " slowStops=" + slowStops + " stuckPauses=" + stuckPauses + " handoffs=" + handoffs + " escapes=" + escapes + " reparks=" + reparks + " keptPauses=" + keptPauses + " escalations=" + escalations
+                + tickSummary() + PluginSafety.pluginLockSummary() + PluginSafety.slowCallSummary() + PluginSafety.pauseSummary() + " " + Reach.summary();
     }
 }

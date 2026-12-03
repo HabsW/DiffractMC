@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 16:35:24 +0100
+Subject: [PATCH] Diffract: log slow plugin listeners
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 956ef99e885cf0a22beab0cc51fb70dc1e9c199a..1b3f925701e4d03ccf6582b11416b56e2128db85 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -63,7 +63,9 @@ class PaperEventManager {
+             }
+ 
+             try {
++                final long diffluxT0 = difflux.Islands.PARALLEL && !event.isAsynchronous() ? System.nanoTime() : 0L; // Difflux - slow listeners on server threads hold up pauses: log them
+                 registration.callEvent(event);
++                if (diffluxT0 != 0L) difflux.PluginSafety.timed(registration.getPlugin(), event, diffluxT0); // Difflux
+             } catch (AuthorNagException ex) {
+                 Plugin plugin = registration.getPlugin();
+ 

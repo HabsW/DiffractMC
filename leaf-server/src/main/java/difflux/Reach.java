@@ -53,6 +53,9 @@ public final class Reach {
         if (Islands.stopOwner == t) {
             return true;
         }
+        if (Islands.escaped(t)) {
+            Islands.repark(); // ran on while another thread held the pause: wait for it here
+        }
         final Islands.Island is = Islands.current();
         if (is == null) {
             return true; // not island code: async threads keep Paper's rules
@@ -179,10 +182,16 @@ public final class Reach {
         final int shift;
         final long sub;
         if (t instanceof IslandThread it) {
+            if (it.escaped) {
+                Islands.repark(); // ran on while another thread held the pause: wait for it here
+            }
             is = it.island;
             shift = it.subShift;
             sub = it.subKey;
         } else if (t == Islands.mainThread) {
+            if (Islands.mainEscaped) {
+                Islands.repark();
+            }
             is = Islands.mainIsland;
             shift = Islands.mainSubShift;
             sub = Islands.mainSubKey;
