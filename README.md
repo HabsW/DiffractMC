@@ -12,13 +12,14 @@ engine from [Difflux](https://github.com/HabsW/DiffluxMC).
 
 ## Download
 
-**[Download diffract-26.3-0.1.9.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.9/diffract-26.3-0.1.9.jar)**
+**[Download diffract-26.3-0.1.10.jar](https://github.com/HabsW/DiffractMC/releases/download/v0.1.10/diffract-26.3-0.1.10.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffractMC/releases).
 
 This is an early version. Back up your worlds and try it on a test copy first.
 
-Update from any older version. Before 0.1.4 high-edition island code could read blocks or entities in an area
+Update from any older version. Before 0.1.10 the high edition could crash when a mob walked back from the Nether
+through a portal with no overworld player near it. Before 0.1.4 high-edition island code could read blocks or entities in an area
 ticking on another core, and plugin code inside mob AI could run on several threads. Before 0.1.3 the high edition
 could freeze with a plugin that listens to statistic changes. Before 0.1.2 the high edition ran pistons, TNT and falling blocks one tick late
 compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could read blocks from the wrong chunk.
@@ -30,7 +31,7 @@ compared to Paper and ignored DAB with 4 or more players; before 0.1.1 it could 
 3. Start it like Paper, or use [start.sh](start.sh), which picks the GC flags (set `MEMORY=` for the heap):
 
 ```
-java -Xms1G -Xmx2G -jar diffract-26.3-0.1.9.jar --nogui
+java -Xms1G -Xmx2G -jar diffract-26.3-0.1.10.jar --nogui
 ```
 
 Worlds, plugins and Paper configs work as they are. Diffract turns on some of Leaf's options by default. If you

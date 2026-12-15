@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:24:36 +0100
+Subject: [PATCH] Diffract: cross-world bookkeeping in order, removed entities
+ dropped from the tracker
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 45fee3898dd57167b47b62729cce50f3f5f0887c..f28c92b0da7ce8fb539b4e5eae56e71406db85f9 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1161,6 +1161,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         int total = 0;
+         for (int i = 0; i < len; ++i) {
+             offsets[i] = total;
++            if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)raw[i]).moonrise$getChunkData() == null) return false; // Difflux - the loop in newTrackerTick drops it
+             final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk = ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)raw[i]).moonrise$getChunkData().nearbyPlayers;
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk == null ? null : chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
+             total += players == null ? 0 : players.size();
+@@ -1229,6 +1230,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+     // Diffluence end - F6
+ 
+     private void newTrackerTick() {
++        java.util.ArrayList<Entity> diffluxGone = null; // Difflux
+         this.iteratingTrackerEntities = true;
+         try {
+             if (this.diffluenceParallelTrackerTick()) return; // Diffluence - F6
+@@ -1240,6 +1242,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 if (tracker == null) {
+                     continue;
+                 }
++                if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData() == null) { (diffluxGone == null ? diffluxGone = new java.util.ArrayList<>() : diffluxGone).add(entity); continue; } // Difflux - removed but still listed: Paper's code would crash here
+                 ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers);
+                 if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                     || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+@@ -1249,6 +1252,14 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         } finally {
+             this.iteratingTrackerEntities = false;
+         }
++        // Difflux start
++        if (diffluxGone != null) {
++            for (final Entity entity : diffluxGone) {
++                LOGGER.warn("[Difflux] {} in {} was removed but still tracked; dropped it (please report)", entity, io.papermc.paper.util.MCUtil.getLevelName(this.level));
++                this.level.new EntityCallbacks().diffluxDropGone(entity);
++            }
++        }
++        // Difflux end
+     }
+     // Paper end - optimise entity tracker
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 38f835f9a973c72a50959761e63d8f0e5125907a..d32e2d2961dbcf8adf6949472a31d74d251070bb 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -2382,7 +2382,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         VoxelShape oldShape = old.getCollisionShape(this, pos);
+         VoxelShape newShape = current.getCollisionShape(this, pos);
+         if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
+-            final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - only this island's mobs can path through pos
++            difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - only this island's mobs can path through pos
++            if (diffluxIsland != null && diffluxIsland.level != this) diffluxIsland = null; // Difflux - a portal built in another world: that world's mobs
+             if (diffluxIsland != null && diffluxIsland.deferPathCheck(pos)) return; // Difflux - checkerboard: other sub-areas' mobs are ticking, check after the colour
+             this.diffluxUpdateNavigations(pos, diffluxIsland); // Difflux
+         }
+@@ -2537,7 +2538,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     @Override
+     public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
+         final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - island block-event queue
+-        if (diffluxIsland != null) { diffluxIsland.addBlockEvent(new BlockEventData(pos, block, b0, b1)); return; }
++        if (diffluxIsland != null && diffluxIsland.level == this) { diffluxIsland.addBlockEvent(new BlockEventData(pos, block, b0, b1)); return; }
++        if (diffluxIsland != null) { synchronized (this.blockEvents) { this.blockEvents.add(new BlockEventData(pos, block, b0, b1)); } return; } // Difflux - from another world's island (portal): runs next tick
+         this.blockEvents.add(new BlockEventData(pos, block, b0, b1));
+     }
+ 
+@@ -3721,6 +3723,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             if (entity.origin == null) entity.origin = entity.position(); // Paper - Entity origin API
+             if (entity.originWorld == null) entity.originWorld = ServerLevel.this.getWorld().getUID(); // Paper - Entity origin API
+         }
++
++        /** An entity that is in no chunk any more but still listed (see ChunkMap.newTrackerTick): takes it off every list. */
++        public void diffluxDropGone(final Entity entity) {
++            this.onTickingEnd(entity);
++            this.onTrackingEnd(entity);
++        }
+         // Difflux end
+ 
+         @Override

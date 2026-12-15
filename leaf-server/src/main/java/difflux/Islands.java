@@ -95,7 +95,7 @@ public final class Islands {
     }
 
     public static final class Island {
-        final ServerLevel level;
+        public final ServerLevel level;
         /** Unique per island and tick, never 0 (the read check caches it per chunk, see Reach.mustStopRead). */
         final int reachId = nextReachId();
         final ArrayList<ScheduledTick<Block>> blockTicks = new ArrayList<>();
@@ -117,6 +117,8 @@ public final class Islands {
         /** A player whose mob cap this island's spawns count against is also in range of another spawning island. */
         boolean sharesPlayers;
         Throwable failure;
+        /** First failure of this island's deferred bookkeeping (see {@link #replay}). */
+        Throwable replayFailure;
         Ctx ctx;
         /** Only islands on the critical path split into a checkerboard (others keep their thread busy anyway). */
         boolean checkerAllowed;
@@ -210,7 +212,7 @@ public final class Islands {
         }
     }
 
-    private record Deferred(long seq, Runnable task) {
+    private record Deferred(long seq, Runnable task, Island island) {
     }
 
     private static int reachIds;
@@ -237,9 +239,24 @@ public final class Islands {
 
     /** LevelTicks.willTickThisTick during a parallel phase: asks the island that owns the position. */
     public static boolean willTickThisTick(final LevelTicks<?> ticks, final BlockPos pos, final ScheduledTick<?> probe) {
-        final Island cur = current();
-        final Island is = islandAt(cur.level, pos.getX() >> 4, pos.getZ() >> 4);
+        ServerLevel level = current().level;
+        if (ticks != level.diffluxBlockTicks() && ticks != level.diffluxFluidTicks()) { // a block change in another world (portal)
+            level = levelOf(ticks, level);
+            if (level == null) {
+                return false;
+            }
+        }
+        final Island is = islandAt(level, pos.getX() >> 4, pos.getZ() >> 4);
         return is != null && is.willTick(ticks, probe);
+    }
+
+    private static ServerLevel levelOf(final LevelTicks<?> ticks, final ServerLevel any) {
+        for (final ServerLevel level : any.getServer().getAllLevels()) {
+            if (ticks == level.diffluxBlockTicks() || ticks == level.diffluxFluidTicks()) {
+                return level;
+            }
+        }
+        return null;
     }
 
     /** ServerLevel.isHandlingTick during a parallel phase (per island, as vanilla's flag per tick); null outside. */
@@ -396,7 +413,7 @@ public final class Islands {
         if (is == null) {
             return false;
         }
-        final Deferred d = new Deferred(DEFER_SEQ.incrementAndGet(), r);
+        final Deferred d = new Deferred(DEFER_SEQ.incrementAndGet(), r, is);
         if (is.checker) {
             synchronized (is.deferred) {
                 is.deferred.add(d);
@@ -2256,39 +2273,60 @@ public final class Islands {
         final long phase = System.nanoTime() - r0;
         phaseNanos += phase;
         phaseDone(phase);
+        replay(levels);
     }
 
-    /** After {@link #runPrepared}: replays the level's deferred bookkeeping in island order; rethrows failures. */
+    /**
+     * Replays the deferred bookkeeping of every level in the order it happened, before any level goes on with its tick.
+     * One list for all levels: an entity that walks through a portal is added to the other world by this world's island,
+     * and that world's own island may remove it in the same phase (despawn). Level by level, the removal ran before the add
+     * and left a removed entity in the tracker, which crashed the next tick.
+     */
+    private static void replay(final List<Prepared> levels) {
+        final ArrayList<Deferred> all = new ArrayList<>();
+        for (final Prepared p : levels) {
+            // the cell grid outlives the tick: without this a cell kept the island (and every mob in it) of the last tick it
+            // was active in, so memory grew while players explored
+            for (final Cell c : p.cells) {
+                c.island = null;
+            }
+            for (final Island is : p.islands) {
+                all.addAll(is.deferred);
+            }
+        }
+        all.sort((a, b) -> Long.compare(a.seq(), b.seq()));
+        for (int i = 0; i < all.size(); ++i) {
+            final Deferred d = all.get(i);
+            try {
+                d.task().run();
+            } catch (final Throwable t) {
+                if (d.island().replayFailure == null) {
+                    d.island().replayFailure = t;
+                }
+            }
+        }
+        deferred += all.size();
+    }
+
+    /** After {@link #runPrepared}: the level's block events and block entity lists; rethrows failures. */
     public static void finish(final Prepared p) {
         final ServerLevel level = p.level;
-        // Diffract - the world grid outlives the tick: without this every cell kept the island (and all its mobs) of the last
-        // tick it was active in, so exploring players leaked removed entities
-        for (final Cell c : p.cells) c.island = null;
         final ArrayList<Island> islands = p.islands;
         Throwable failure = null;
         final ArrayList<BlockEventData> requeue = new ArrayList<>();
         try {
-            // deferred bookkeeping replays in the order it happened, across islands
-            final ArrayList<Deferred> all = new ArrayList<>();
             for (final Island is : islands) {
-                all.addAll(is.deferred);
                 requeue.addAll(is.rescheduleEvents);
                 requeue.addAll(is.blockEvents); // queued after the island's block-event phase: next tick, as in vanilla
                 if (failure == null && is.failure != null) {
                     failure = is.failure;
                 }
             }
-            all.sort((a, b) -> Long.compare(a.seq(), b.seq()));
-            for (int i = 0; i < all.size(); ++i) {
-                try {
-                    all.get(i).task().run();
-                } catch (final Throwable t) {
-                    if (failure == null) {
-                        failure = t;
-                    }
+            for (final Island is : islands) {
+                if (failure == null && is.replayFailure != null) {
+                    failure = is.replayFailure;
                 }
             }
-            deferred += all.size();
         } finally {
             if (!requeue.isEmpty()) {
                 level.diffluxRequeueBlockEvents(requeue);

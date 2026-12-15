@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.10 (Leaf 26.3, Paper 26.3)
+
+- High edition: fixed a crash (`Cannot read field "nearbyPlayers"`, `ChunkMap.diffluenceParallelTrackerTick`): a mob
+  walked from the Nether to the overworld through a portal and despawned in the same tick because no overworld player
+  was near. Bookkeeping that waits for the end of the multicore part now runs in the order it happened across all
+  worlds, before any world goes on
+- High edition: a removed entity that is still listed for tracking is dropped with a warning instead of crashing the
+  server
+- High edition: block events, scheduled-tick checks and path updates caused in another world (a portal built there by
+  an arriving mob) go to that world; before, they were filed under the world the mob came from
+
 ## 0.1.9 (Leaf 26.3, Paper 26.3)
 
 - High edition: an exception in island code makes only that world tick single-threaded; while anything ticks
