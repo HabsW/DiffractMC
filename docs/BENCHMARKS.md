@@ -103,6 +103,15 @@ The server's disk limited to 120 IOPS and 110 MB/s, otherwise like low2.
 test runs at about 16 TPS while the rest of the world runs at 20. Diffract and the others tick the whole server
 at once, so their number is the whole tick.
 
+### 0.1.10 checks (2026-12-15)
+
+- Portal crash: zombies sent from the Nether to a portal with no player near. 0.1.9 (high edition) crashed within a
+  second in 2 of 2 runs; 0.1.10 took 6710 trips on high and 2370 on low (one way and both ways) without a crash or warning
+- High edition, tick-by-tick timing against Paper, 11,590 lines: all equal
+- High edition, redstone and hopper counters against Paper: equal, except the number of items lying around, which is
+  random in Paper too
+- 100 players, 2 alternating runs each on 8 threads with other programs running: 0.1.9 24.2 ms, 0.1.10 24.0 ms (same)
+
 ### 0.1.9 checks (1 run each, 2026-12-03)
 
 High edition: tick-by-tick timing against Paper, 11,590 lines, all equal. Lock probes and the chaos plugin with
